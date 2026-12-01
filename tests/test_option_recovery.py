@@ -53,6 +53,13 @@ class OptionRecovery(unittest.TestCase):
         self.assertIsNone(result['gammaNet'])
         self.assertEqual(result['strikeMapOiCoveragePct'],100)
 
+    def test_zero_call_oi_is_not_a_call_wall(self):
+        rows=[{'strike':90,'type':'C','openInterest':0,'gamma':None},
+              {'strike':110,'type':'P','openInterest':5,'gamma':None}]
+        p=mf._option_summary(rows,100,datetime.now(timezone.utc)+timedelta(days=20))
+        self.assertIsNone(p['callWallOi'])
+        self.assertEqual(p['putWallOi'],110)
+
     def test_chart_keeps_oi_concentrations_outside_nearest_strikes(self):
         rows=[{'strike':k,'type':'C','openInterest':10000 if k==10 else 1,'gamma':None} for k in range(10,150)]
         result=mf._option_summary(rows,100,datetime.now(timezone.utc)+timedelta(days=30))
@@ -91,9 +98,31 @@ class OptionRecovery(unittest.TestCase):
             result=mf.opt('SPY')
         p=result['profiles'][0]
         self.assertEqual(p['totalOpenInterest'],20)
+        self.assertEqual(p['callWallOi'],100)
+        self.assertEqual(p['putWallOi'],100)
+        self.assertEqual(p['maxPain'],100)
         self.assertIsNone(p['gammaFlip'])
         self.assertIsNone(p['gammaNet'])
         self.assertTrue(all(x['gex'] is None for x in p['strikeMap']))
+
+    def test_am_index_keeps_oi_walls_and_payout_without_gamma(self):
+        day=(datetime.now(timezone.utc)+timedelta(days=20)).replace(hour=0,minute=0,second=0,microsecond=0)
+        expiry=int(day.timestamp())
+        calls=[{'strike':k,'openInterest':oi,'volume':3,'impliedVolatility':.2,
+                'bid':2,'ask':2.1,'contractSymbol':f'SPX{day:%y%m%d}C{int(k*1000):08d}'}
+               for k,oi in ((90,10),(100,50),(110,100))]
+        puts=[{**x,'openInterest':oi,'contractSymbol':x['contractSymbol'].replace('C','P')}
+              for x,oi in zip(calls,(100,50,10))]
+        payload={'quote':{'regularMarketPrice':100},'expirationDates':[expiry],
+                 'options':[{'expirationDate':expiry,'calls':calls,'puts':puts}]}
+        with patch.object(mf,'_yahoo_option_chain',return_value=payload):
+            p=mf.opt('SPX')['profiles'][0]
+        self.assertEqual(p['callWallOi'],110)
+        self.assertEqual(p['putWallOi'],90)
+        self.assertEqual(p['maxPain'],100)
+        self.assertIsNone(p['gammaNet'])
+        self.assertIsNone(p['callWall'])
+        self.assertIsNone(p['gammaFlipDistance'])
 
     def test_yahoo_future_expiry_restores_labeled_sample_levels(self):
         day=(datetime.now(timezone.utc)+timedelta(days=20)).replace(hour=0,minute=0,second=0,microsecond=0)
@@ -133,6 +162,21 @@ class OptionRecovery(unittest.TestCase):
         elif 30 < monthly_days <= 90:
             self.assertEqual(monthly_profile['bucket'],'30-90D')
         self.assertTrue(all(p['gammaNet'] is None for p in result['profiles']))
+
+    def test_yahoo_am_pm_classes_remain_separate_at_same_expiry(self):
+        day=(datetime.now(timezone.utc)+timedelta(days=20)).replace(hour=0,minute=0,second=0,microsecond=0)
+        expiry=int(day.timestamp())
+        calls=[{'strike':100,'openInterest':oi,'impliedVolatility':.2,'bid':2,'ask':2.1,
+                'contractSymbol':f'{root}{day:%y%m%d}C00100000'} for root,oi in [('SPX',10),('SPXW',30)]]
+        puts=[{**x,'contractSymbol':x['contractSymbol'].replace('C','P')} for x in calls]
+        payload={'quote':{'regularMarketPrice':100},'expirationDates':[expiry],
+                 'options':[{'expirationDate':expiry,'calls':calls,'puts':puts}]}
+        with patch.object(mf,'_yahoo_option_chain',return_value=payload):
+            profiles=mf.opt('SPX')['profiles']
+        self.assertEqual(len(profiles),2)
+        self.assertEqual({p['contractCode']:p['totalOpenInterest'] for p in profiles},{'SPX':20,'SPXW':60})
+        self.assertTrue(all(p['maxPain']==100 for p in profiles))
+        self.assertTrue(all(p['putCallOi']==1 for p in profiles))
 
     def test_actual_collector_keeps_chain_when_only_reference_arrives(self):
         from contextlib import ExitStack

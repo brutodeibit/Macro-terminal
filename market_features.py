@@ -150,8 +150,8 @@ def _option_summary(rows,spot,expiration,oi_prev=None):
  if iv25c and iv25c>3:iv25c/=100.0
  if iv25p and iv25p>3:iv25p/=100.0
  rr25=(iv25c-iv25p)*100 if iv25c is not None and iv25p is not None else None
- call_oi_wall=max(calls,key=lambda x:float(x.get("openInterest",0) or 0)) if calls else None
- put_oi_wall=max(puts,key=lambda x:float(x.get("openInterest",0) or 0)) if puts else None
+ call_oi_wall=max((x for x in calls if float(x.get("openInterest",0) or 0)>0),key=lambda x:float(x["openInterest"]),default=None)
+ put_oi_wall=max((x for x in puts if float(x.get("openInterest",0) or 0)>0),key=lambda x:float(x["openInterest"]),default=None)
  strike_map={}
  for z in gex_by:
   k=z.get("strike")
@@ -549,91 +549,99 @@ def opt(sym):
    # Yahoo nests calls/puts under options[], not at the result root.
    expiry_rows=next((item for item in chain.get('options',[]) if item.get('expirationDate')==ex),None)
    if expiry_rows is None:continue
-   expiry_date=datetime.fromtimestamp(ex,tz=timezone.utc).date()
-   roots=sorted({re.sub(r'\d{6}[CP]\d{8}$','',str(x.get('contractSymbol') or sym))
-                 for key in ('calls','puts') for x in (expiry_rows.get(key,[]) or [])})
-   root=roots[0] if len(roots)==1 else None
-   am_settled=root in ('SPX','NDX','RUT','DJX')
-   expiry_at=datetime(expiry_date.year,expiry_date.month,expiry_date.day,
-                      9 if am_settled else 16,30 if am_settled else 0,
-                      tzinfo=ZoneInfo('America/New_York')).astimezone(timezone.utc)
-   rows=[]
-   for typ,key in (("C","calls"),("P","puts")):
-    for x in expiry_rows.get(key,[]) or []:
-     K=num(x.get("strike"));oi_raw=num(x.get("openInterest"));vol_raw=num(x.get("volume"));iv_raw=num(x.get("impliedVolatility"))
-     if not K:continue
-     # Yahoo's near-zero solver floor is not an identified volatility estimate.
-     bid=num(x.get("bid"));ask=num(x.get("ask"))
-     # Solver-floor IVs with an empty/crossed quote are not usable volatility.
-     iv_provider_available=iv_raw is not None and iv_raw>0.0001 and bid is not None and ask is not None and 0<bid<=ask
-     T=max((expiry_at-datetime.now(timezone.utc)).total_seconds()/(365*86400),1/3650)
-     bid=num(x.get("bid"));ask=num(x.get("ask"));last_price=num(x.get("lastPrice"))
-     mark=(bid+ask)/2 if bid is not None and ask is not None and bid>0 and ask>=bid else last_price
-     iv=iv_raw if iv_provider_available else None
-     oi=oi_raw if oi_raw is not None else 0;vol=vol_raw if vol_raw is not None else 0
-     delta,gamma,vanna,charm=_bs_greeks(spot,K,T,iv if iv is not None and iv<3 else (iv/100 if iv is not None else None),0.04,typ)
-     sigma=(iv if iv<3 else iv/100) if iv is not None and iv>0 else None
-     vega=None
-     if sigma and sigma>0 and spot>0 and K>0 and T>0:
-      try:
-       d1=(math.log(spot/K)+(0.04+0.5*sigma*sigma)*T)/(sigma*math.sqrt(T))
-       vega=float(_norm_pdf(d1))*spot*math.sqrt(T)
-      except (ValueError,ZeroDivisionError,OverflowError):
-       vega=None
-     rows.append({"strike":K,"openInterest":oi,"oiDataAvailable":oi_raw is not None,"volume":vol,"iv":iv,"ivDataAvailable":iv is not None,
-      "ivProviderAvailable":iv_provider_available,"greeksProviderAvailable":False,"greeksAvailable":all(v is not None for v in (delta,gamma,vega)),
-      "gamma":gamma,"delta":delta,"vanna":vanna,"charm":charm,"vega":vega,"type":typ,"expiration":ex,"bid":num(x.get("bid")),"ask":num(x.get("ask")),"lastPrice":num(x.get("lastPrice")),"contractSymbol":x.get("contractSymbol")})
-   oi_coverage=sum(x.get("oiDataAvailable",False) for x in rows)/len(rows) if rows else 0
-   if rows and oi_coverage>=0.8:
-    p=_option_summary(rows,spot,expiry_at);p["bucket"]=next((b for b,e in buckets if e==ex),"OTHER")
-    p["oiCoveragePct"]=round(oi_coverage*100,1)
-    p["ivCoveragePct"]=round(sum(x.get("ivDataAvailable",False) for x in rows)/len(rows)*100,1)
-    p["providerIvCoveragePct"]=round(sum(x.get("ivProviderAvailable",False) for x in rows)/len(rows)*100,1)
-    p["providerGreeksCoveragePct"]=0
-    p["greeksCoveragePct"]=round(sum(x.get("greeksAvailable",False) for x in rows)/len(rows)*100,1)
-    p['expirationPrecision']='assumed_standard_close'
-    p['expirationAt']=expiry_at.isoformat()
-    # Yahoo supplies the expiration date only. The regular-session close is a
-    # modeling convention, and same-day/AM/mixed-root gamma remains excluded.
-    p['contractRoots']=roots
-    if len(roots)==1:p['contractCode']=roots[0]
-    reason=('Sin modelo de gamma 0DTE con la hora de Yahoo sin verificar' if expiry_date==today else
-            'VIX requiere valoración sobre forward, no el modelo spot' if sym=='VIX' else
-            'La respuesta combina clases de contrato con convenciones distintas' if len(roots)>1 else
-            'La clase AM requiere valoración específica del cierre anterior' if am_settled else None)
-    if reason:
-     for k in ('gammaFlip','zeroGamma','gammaNet','gammaPositive','gammaNegative','gammaTotal','expectedMove','expectedMovePct','atmGamma','atmDelta','atmVega','atmCharm','dexProxy','vannaProxy','charm'):
-      p[k]=None
-     p['gammaFlipStatus']='Sin modelo: '+reason
-     p['gammaFlipRoots']=[]
-     for row in p.get('strikeMap',[]):row['gex']=None
-     p['topGexStrikes']=[]
-     p['gammaRegime']='UNAVAILABLE · settlement time not verified'
-    if p['totalOpenInterest']==0:
-     for k in ('gammaNet','gammaPositive','gammaNegative','gammaTotal','callWall','putWall','callWallOi','putWallOi','maxPain','maxPainDistance','maxPainDistancePct'):
-      p[k]=None
-     p['oiStatus']='La fuente informa OI cero en todos los strikes; no permite identificar concentraciones ni exposición.'
-     for row in p.get('strikeMap',[]):row['gex']=None
-     p['topGexStrikes']=[]
-    p['modelScope']='MUESTRA YAHOO · no equivale al mercado completo'
-    if reason or p['totalOpenInterest']==0:
-     for k in ('maxPain','maxPainDistance','maxPainDistancePct','callWall','putWall','callWallOi','putWallOi'):
-      p[k]=None
-    gamma_oi_coverage=p.get('gammaFlipCoveragePct') or 0
-    if reason or gamma_oi_coverage<90:
-     for k in ('gammaFlip','zeroGamma','gammaNet','gammaPositive','gammaNegative','gammaTotal','dexProxy','vannaProxy','charm'):
-      p[k]=None
-     p['topGexStrikes']=[];p['gammaFlipRoots']=[]
-     for row in p.get('strikeMap',[]):row['gex']=None
-     if not reason:p['gammaFlipStatus']='IV utilizable en menos del 90% del OI devuelto por Yahoo'
-    elif p.get('gammaFlip') is not None:
-     p['gammaFlipStatus']='MODELO SOBRE MUESTRA YAHOO · posición de dealers no observada'
-    p['oiStatus']='Max Pain y muros: cálculo sobre el OI devuelto por Yahoo; cobertura del mercado completo no verificada. GEX y Gamma Flip son escenarios modelados de la misma muestra cuando hay IV suficiente.'
-    p["dataStatus"]="PARCIAL / DELAYED · Yahoo sample; derived levels describe only that sample"
-    profiles.append(p);all_raw.extend(rows)
+   classes={}
+   for side in ('calls','puts'):
+    for contract in expiry_rows.get(side,[]) or []:
+     code=re.sub(r'\d{6}[CP]\d{8}$','',str(contract.get('contractSymbol') or sym))
+     classes.setdefault(code,{'calls':[],'puts':[]})[side].append(contract)
+   for contract_code,expiry_rows in classes.items():
+    expiry_date=datetime.fromtimestamp(ex,tz=timezone.utc).date()
+    roots=sorted({re.sub(r'\d{6}[CP]\d{8}$','',str(x.get('contractSymbol') or sym))
+                  for key in ('calls','puts') for x in (expiry_rows.get(key,[]) or [])})
+    root=roots[0] if len(roots)==1 else None
+    am_settled=root in ('SPX','NDX','RUT','DJX')
+    expiry_at=datetime(expiry_date.year,expiry_date.month,expiry_date.day,
+                       9 if am_settled else 16,30 if am_settled else 0,
+                       tzinfo=ZoneInfo('America/New_York')).astimezone(timezone.utc)
+    rows=[]
+    for typ,key in (("C","calls"),("P","puts")):
+     for x in expiry_rows.get(key,[]) or []:
+      K=num(x.get("strike"));oi_raw=num(x.get("openInterest"));vol_raw=num(x.get("volume"));iv_raw=num(x.get("impliedVolatility"))
+      if not K:continue
+      # Yahoo's near-zero solver floor is not an identified volatility estimate.
+      bid=num(x.get("bid"));ask=num(x.get("ask"))
+      # Solver-floor IVs with an empty/crossed quote are not usable volatility.
+      iv_provider_available=iv_raw is not None and iv_raw>0.0001 and bid is not None and ask is not None and 0<bid<=ask
+      T=max((expiry_at-datetime.now(timezone.utc)).total_seconds()/(365*86400),1/3650)
+      bid=num(x.get("bid"));ask=num(x.get("ask"));last_price=num(x.get("lastPrice"))
+      mark=(bid+ask)/2 if bid is not None and ask is not None and bid>0 and ask>=bid else last_price
+      iv=iv_raw if iv_provider_available else None
+      oi=oi_raw if oi_raw is not None else 0;vol=vol_raw if vol_raw is not None else 0
+      delta,gamma,vanna,charm=_bs_greeks(spot,K,T,iv if iv is not None and iv<3 else (iv/100 if iv is not None else None),0.04,typ)
+      sigma=(iv if iv<3 else iv/100) if iv is not None and iv>0 else None
+      vega=None
+      if sigma and sigma>0 and spot>0 and K>0 and T>0:
+       try:
+        d1=(math.log(spot/K)+(0.04+0.5*sigma*sigma)*T)/(sigma*math.sqrt(T))
+        vega=float(_norm_pdf(d1))*spot*math.sqrt(T)
+       except (ValueError,ZeroDivisionError,OverflowError):
+        vega=None
+      rows.append({"strike":K,"openInterest":oi,"oiDataAvailable":oi_raw is not None,"volume":vol,"iv":iv,"ivDataAvailable":iv is not None,
+       "ivProviderAvailable":iv_provider_available,"greeksProviderAvailable":False,"greeksAvailable":all(v is not None for v in (delta,gamma,vega)),
+       "gamma":gamma,"delta":delta,"vanna":vanna,"charm":charm,"vega":vega,"type":typ,"expiration":ex,"bid":num(x.get("bid")),"ask":num(x.get("ask")),"lastPrice":num(x.get("lastPrice")),"contractSymbol":x.get("contractSymbol"),"contractRoot":contract_code})
+    oi_coverage=sum(x.get("oiDataAvailable",False) for x in rows)/len(rows) if rows else 0
+    if rows and oi_coverage>=0.8:
+     p=_option_summary(rows,spot,expiry_at);p["bucket"]=next((b for b,e in buckets if e==ex),"OTHER")
+     p["oiCoveragePct"]=round(oi_coverage*100,1)
+     p["ivCoveragePct"]=round(sum(x.get("ivDataAvailable",False) for x in rows)/len(rows)*100,1)
+     p["providerIvCoveragePct"]=round(sum(x.get("ivProviderAvailable",False) for x in rows)/len(rows)*100,1)
+     p["providerGreeksCoveragePct"]=0
+     p["greeksCoveragePct"]=round(sum(x.get("greeksAvailable",False) for x in rows)/len(rows)*100,1)
+     p['expirationPrecision']='assumed_standard_close'
+     p['expirationAt']=expiry_at.isoformat()
+     # Yahoo supplies the expiration date only. The regular-session close is a
+     # modeling convention, and same-day/AM/mixed-root gamma remains excluded.
+     p['contractRoots']=roots
+     if len(roots)==1:p['contractCode']=roots[0]
+     reason=('Sin modelo de gamma 0DTE con la hora de Yahoo sin verificar' if expiry_date==today else
+             'VIX requiere valoración sobre forward, no el modelo spot' if sym=='VIX' else
+             'La respuesta combina clases de contrato con convenciones distintas' if len(roots)>1 else
+             'La clase AM requiere valoración específica del cierre anterior' if am_settled else None)
+     if reason:
+      for k in ('gammaFlip','zeroGamma','gammaNet','gammaPositive','gammaNegative','gammaTotal','expectedMove','expectedMovePct','atmGamma','atmDelta','atmVega','atmCharm','dexProxy','vannaProxy','charm'):
+       p[k]=None
+      p['gammaFlipStatus']='Sin modelo: '+reason
+      p['gammaFlipRoots']=[]
+      for row in p.get('strikeMap',[]):row['gex']=None
+      p['topGexStrikes']=[]
+      p['gammaRegime']='UNAVAILABLE · settlement time not verified'
+     if p['totalOpenInterest']==0:
+      for k in ('gammaNet','gammaPositive','gammaNegative','gammaTotal','callWall','putWall','callWallOi','putWallOi','maxPain','maxPainDistance','maxPainDistancePct'):
+       p[k]=None
+      p['oiStatus']='La fuente informa OI cero en todos los strikes; no permite identificar concentraciones ni exposición.'
+      for row in p.get('strikeMap',[]):row['gex']=None
+      p['topGexStrikes']=[]
+     p['modelScope']='MUESTRA YAHOO · no equivale al mercado completo'
+     # OI concentrations and expiry payout do not require IV or gamma.
+     # Mixed contract classes must still not be combined into one payout.
+     if len(roots)>1 or p['totalOpenInterest']==0:
+      for k in ('maxPain','maxPainDistance','maxPainDistancePct','callWall','putWall','callWallOi','putWallOi'):
+       p[k]=None
+     gamma_oi_coverage=p.get('gammaFlipCoveragePct') or 0
+     if reason or gamma_oi_coverage<90:
+      for k in ('gammaFlip','zeroGamma','gammaNet','gammaPositive','gammaNegative','gammaTotal','callWall','putWall','gammaFlipDistance','gammaFlipDistancePct','dexProxy','vannaProxy','charm'):
+       p[k]=None
+      p['topGexStrikes']=[];p['gammaFlipRoots']=[]
+      for row in p.get('strikeMap',[]):row['gex']=None
+      if not reason:p['gammaFlipStatus']='IV utilizable en menos del 90% del OI devuelto por Yahoo'
+     elif p.get('gammaFlip') is not None:
+      p['gammaFlipStatus']='MODELO SOBRE MUESTRA YAHOO · posición de dealers no observada'
+     if p['totalOpenInterest']>0 and len(roots)<=1:p['oiStatus']='Max Pain y muros: cálculo sobre el OI devuelto por Yahoo; cobertura del mercado completo no verificada. GEX y Gamma Flip son escenarios modelados de la misma muestra cuando hay IV suficiente.'
+     p["dataStatus"]="PARCIAL / DELAYED · Yahoo sample; derived levels describe only that sample"
+     profiles.append(p);all_raw.extend(rows)
   if not profiles:return None
   for p in profiles:
-   ex=int(datetime.fromisoformat(p["expiration"]).replace(tzinfo=timezone.utc).timestamp());rr=[x for x in all_raw if x["expiration"]==ex]
+   ex=int(datetime.fromisoformat(p["expiration"]).replace(tzinfo=timezone.utc).timestamp());rr=[x for x in all_raw if x["expiration"]==ex and x.get("contractRoot")==p.get("contractCode")]
    coi=sum(x["openInterest"] for x in rr if x["type"]=="C");poi=sum(x["openInterest"] for x in rr if x["type"]=="P");cv=sum(x["volume"] for x in rr if x["type"]=="C");pv=sum(x["volume"] for x in rr if x["type"]=="P")
    p["putCallOi"]=poi/coi if coi else None;p["putCallVolume"]=pv/cv if cv else None;p["putCallVol"]=p["putCallVolume"];p["totalVolume"]=cv+pv
   captured=datetime.now(timezone.utc).isoformat()
