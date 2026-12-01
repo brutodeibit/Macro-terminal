@@ -126,6 +126,12 @@ class OptionRecovery(unittest.TestCase):
         with patch.object(mf,'_yahoo_option_chain',side_effect=chain):
             result=mf.opt('SPY')
         self.assertIn(monthly.date().isoformat(),[p['expiration'] for p in result['profiles']])
+        monthly_profile=next(p for p in result['profiles'] if p['expiration']==monthly.date().isoformat())
+        monthly_days=(monthly.date()-start.date()).days
+        if 7 < monthly_days <= 30:
+            self.assertEqual(monthly_profile['bucket'],'7-30D')
+        elif 30 < monthly_days <= 90:
+            self.assertEqual(monthly_profile['bucket'],'30-90D')
         self.assertTrue(all(p['gammaNet'] is None for p in result['profiles']))
 
     def test_actual_collector_keeps_chain_when_only_reference_arrives(self):

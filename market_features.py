@@ -526,6 +526,15 @@ def opt(sym):
    else: bucket=None
    if bucket and bucket not in [b[0] for b in buckets]:buckets.append((bucket,ex))
   if not buckets:buckets=[("NEXT",expirations[0])]
+  # Standard monthly contracts often carry the usable OI while the first
+  # weekly expiry in the same window is an empty or very thin Yahoo sample.
+  # Keep 0DTE/NEXT intact, but select a listed monthly for each wider band.
+  for i,(label,chosen) in enumerate(buckets):
+   if label not in ('7-30D','30-90D'):continue
+   candidate=next((x for x in monthly if
+      (7 < (datetime.fromtimestamp(x,tz=timezone.utc).date()-today).days <= 30 if label=='7-30D'
+       else 30 < (datetime.fromtimestamp(x,tz=timezone.utc).date()-today).days <= 90)),None)
+   if candidate is not None:buckets[i]=(label,candidate)
   selected=[]
   for label,ex in buckets:
    if ex not in selected:selected.append(ex)
