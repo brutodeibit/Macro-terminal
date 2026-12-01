@@ -1307,7 +1307,7 @@ function optionAvailabilityNotice(m){
  const p=optionsSelectedProfile(m);
  const quality=(p?.oiStatus?'<p class="text-xs text-amber-300 mt-2">'+esc(p.oiStatus)+'</p>':'')+
   (p?.strikeMapTotalStrikes?'<p class="text-xs text-gray-400 mt-2">Gráfico: '+(p.strikeMap||[]).length+' de '+p.strikeMapTotalStrikes+' strikes recibidos · '+fmtNum(p.strikeMapOiCoveragePct,1)+'% del OI devuelto por la fuente. La cadena puede ser parcial: Max Pain y muros describen solo esa muestra.</p>':'')+
-  (p?.gammaFlip==null?'<p class="text-xs text-amber-300 mt-2">Gamma Flip / GEX de '+esc(p?.expiration||'este vencimiento')+': '+esc(p?.gammaFlipStatus||'sin IV y OI suficientes para un modelo verificable')+'. Puedes seleccionar otra expiración del mismo activo.</p>':'');
+  (p?.gammaFlip==null?'<p class="text-xs text-amber-300 mt-2">Cobertura de IV ponderada por OI: '+(p?.gammaFlipCoveragePct==null?'—':fmtNum(p.gammaFlipCoveragePct,1)+'%')+' · Gamma Flip / GEX de '+esc(p?.expiration||'este vencimiento')+': '+esc(p?.gammaFlipStatus||'sin IV y OI suficientes para un modelo verificable')+'. Puedes seleccionar otra expiración del mismo activo.</p>':'');
  return '<div id="options-availability" class="metric rounded-xl p-4">'+unavailable+(m.retainedChain?'<p class="text-sm text-amber-200">La fuente no entregó una cadena nueva. Se conserva la anterior con su precio y fecha originales.</p>':'')+(all.length?optionSnapshotNotice(m):'')+quality+control+warning+'</div>';
 }
 function optionRecoveryArchive(m){

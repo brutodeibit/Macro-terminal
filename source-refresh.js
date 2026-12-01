@@ -6,7 +6,8 @@
   if (!button) return;
   const local = ['localhost','127.0.0.1'].includes(location.hostname);
   if (!local && !window.MACRO_REFRESH_ENDPOINT) {
-    button.title = 'Carga la última copia publicada y conserva la fecha de cada fuente.';
+    button.textContent = 'Cargar última publicación';
+    button.title = 'Descarga el feed ya publicado. Los proveedores se consultan en el workflow programado; esta acción no los fuerza.';
     button.addEventListener('click', async () => {
       button.disabled = true;
       button.setAttribute('aria-busy', 'true');
