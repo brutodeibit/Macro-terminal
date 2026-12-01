@@ -140,14 +140,69 @@ def parse_rbnz_workbook(content):
     return rows
 
 
+def parse_nz_alternative(payload, page):
+    """Use page labels, not assumed series order; timestamps are NZ calendar dates."""
+    import math
+    from zoneinfo import ZoneInfo
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(page, 'html.parser')
+    options = soup.select('#chart-wrapper-79437 .chart-selector option')
+    data = payload.get('79437', {})
+    series = data.get('csv_data', [])
+    rows = {}
+    for option in options:
+        match = re.fullmatch(r'Govt bond (1|2|5|10) yrs? %', option.get_text(' ', strip=True))
+        index_match = re.fullmatch(r'chart-79437-(\d+)', option.get('value', ''))
+        if not match or not index_match:
+            continue
+        index = int(index_match[1])
+        if index >= len(series):
+            continue
+        term = match[1] + 'Y'
+        for point in series[index]:
+            if not isinstance(point, list) or len(point) != 2:
+                continue
+            stamp, value = point
+            if any(type(x) not in (int, float) or not math.isfinite(x) for x in (stamp, value)):
+                continue
+            if not -5 <= value <= 40:
+                continue
+            try:
+                day = datetime.fromtimestamp(stamp/1000, ZoneInfo('Pacific/Auckland')).date().isoformat()
+            except (ValueError, OverflowError, OSError):
+                continue
+            if day > datetime.now(timezone.utc).astimezone(ZoneInfo('Pacific/Auckland')).date().isoformat():
+                continue
+            rows.setdefault(day, {})[term] = value
+    if not rows or not {'2Y','5Y','10Y'}.issubset({t for v in rows.values() for t in v}):
+        raise ValueError('NZ alternative: no dated government benchmark series')
+    return [{'date': day, 'values': values} for day, values in sorted(rows.items())]
+
+
 def new_zealand(feed):
     url = 'https://www.rbnz.govt.nz/-/media/project/sites/rbnz/files/statistics/series/b/b2/hb2-daily-close.xlsx'
-    response = api.requests.get(url, headers={'User-Agent': 'Mozilla/5.0',
-                                               'Referer': 'https://www.rbnz.govt.nz/statistics/'}, timeout=30)
-    response.raise_for_status()
-    rows = parse_rbnz_workbook(response.content)
-    store_curve(feed, 'nz', rows, 'Reserve Bank of New Zealand · B2', url,
-                'Official NZFMA indicative closing yields of benchmark government bonds, published with one-business-day lag. 90-day bank bills and individual long bonds are not sovereign constant-maturity 3M/20Y/30Y points.',
+    try:
+        response = api.requests.get(url, headers={'User-Agent': 'Mozilla/5.0',
+                                                   'Referer': 'https://www.rbnz.govt.nz/statistics/'}, timeout=30)
+        response.raise_for_status()
+        rows = parse_rbnz_workbook(response.content)
+        source = 'Reserve Bank of New Zealand · B2'
+        feed.setdefault('sourceWarnings', {}).pop('NZ_PRIMARY', None)
+    except (api.requests.RequestException, ValueError, KeyError, zipfile.BadZipFile) as exc:
+        feed.setdefault('sourceWarnings', {})['NZ_PRIMARY'] = 'RBNZ unavailable; alternative RBNZ redistribution: ' + type(exc).__name__
+        url = 'https://www.interest.co.nz/charts/interest-rates/government-bond-rates'
+        page = api.get(url).text
+        response = api.requests.post('https://www.interest.co.nz/chart-data/get-csv-data',
+                                     data={'nids[]': '79437'}, timeout=30)
+        response.raise_for_status()
+        rows = parse_nz_alternative(response.json(), page)
+        source = 'interest.co.nz · RBNZ government bond yields'
+    prior = feed['economies']['nz'].get('bonds', {}).get('history', [])
+    # Refuse to replace a more recent stored series with an older fallback.
+    if prior and max(r['date'] for r in rows) < max(r['date'] for r in prior):
+        raise ValueError('NZ source is older than stored observations; retained')
+    store_curve(feed, 'nz', rows, source, url,
+                'RBNZ benchmark government closing yields; delayed daily observations. NZ calendar date; not swaps, bank bills or exact constant-maturity 20Y/30Y estimates.',
                 status='observed')
 
 

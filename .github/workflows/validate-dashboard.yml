@@ -8,6 +8,7 @@ on:
       - "design-preview-v2.js"
       - "design-preview-v2.css"
       - "v7-ui.js"
+      - "source-refresh.js"
       - "tests/dashboard-runtime.cjs"
       - "tests/chart-config.cjs"
       - "market_features.py"
@@ -15,6 +16,7 @@ on:
       - "tests/test_option_recovery.py"
       - "tests/options-recovery.cjs"
       - ".github/workflows/validate-dashboard.yml"
+      - "tests/print-precision.cjs"
   pull_request:
     branches: [main]
     paths:
@@ -23,6 +25,7 @@ on:
       - "design-preview-v2.js"
       - "design-preview-v2.css"
       - "v7-ui.js"
+      - "source-refresh.js"
       - "tests/dashboard-runtime.cjs"
       - "tests/chart-config.cjs"
       - "market_features.py"
@@ -30,6 +33,7 @@ on:
       - "tests/test_option_recovery.py"
       - "tests/options-recovery.cjs"
       - ".github/workflows/validate-dashboard.yml"
+      - "tests/print-precision.cjs"
 permissions:
   contents: read
 jobs:
@@ -45,6 +49,8 @@ jobs:
       - run: python -m py_compile market_features.py v7_option_retention.py
       - run: python -m unittest discover -s tests -q
       - run: node --check design-preview-v2.js
+      - run: node --check source-refresh.js
       - run: node tests/dashboard-runtime.cjs
       - run: node tests/chart-config.cjs
       - run: node tests/options-recovery.cjs
+      - run: node tests/print-precision.cjs
