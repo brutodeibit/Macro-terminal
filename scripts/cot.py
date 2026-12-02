@@ -65,6 +65,14 @@ def read_zip(payload: bytes):
             return [normalize_row(row) for row in csv.DictReader(text, dialect=dialect)]
 
 
+def serialize_feed(output):
+    # Compact JSON preserves every field and row, unlike truncating the history.
+    payload = json.dumps(output, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(payload) >= 100 * 1024 * 1024:
+        raise ValueError("COT exceeds GitHub 100 MiB limit; retain previous publication and partition history")
+    return payload
+
+
 def main():
     reports = []
     errors = []
@@ -75,13 +83,15 @@ def main():
         except Exception as exc:  # keep the feed valid even if one CFTC file changes
             errors.append({"source": url, "error": str(exc)})
 
+    if not reports:
+        raise SystemExit("CFTC download failed; previous feed preserved: " + json.dumps(errors))
     now = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     output = {
         "schemaVersion": 1,
         "source": "CFTC",
         "lastUpdated": now,
-        "dataTimestamp": now,
-        "status": "ok" if reports else "error",
+        "dataTimestamp": max((str(r.get("report_date_as_yyyy-mm-dd") or "") for report in reports for r in report["rows"]), default="") or None,
+        "status": "partial" if errors else "ok",
         "coverage": {"year": YEAR, "reports": len(reports)},
         "delay": "official COT publication delay",
         "method": "CFTC annual compressed text files; fields preserved after normalization",
@@ -89,9 +99,10 @@ def main():
         "errors": errors,
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps(output, ensure_ascii=False, indent=2), encoding="utf-8")
-    if not reports:
-        raise SystemExit("CFTC download failed: " + json.dumps(errors))
+    payload = serialize_feed(output)
+    temporary = OUT.with_suffix(".json.tmp")
+    temporary.write_bytes(payload)
+    temporary.replace(OUT)
     print(f"Wrote {OUT} with {len(reports)} report files")
 
 

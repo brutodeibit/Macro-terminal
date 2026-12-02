@@ -25,6 +25,15 @@
         button.removeAttribute('aria-busy');
       }
     });
+    const requestSources = document.createElement('a');
+    requestSources.id = 'requestSourceRefresh';
+    requestSources.href = 'https://github.com/brutodeibit/Macro-terminal/actions/workflows/update-preview.yml';
+    requestSources.target = '_blank';
+    requestSources.rel = 'noopener noreferrer';
+    requestSources.className = button.className;
+    requestSources.textContent = 'Consultar fuentes ahora ↗';
+    requestSources.title = 'Abre GitHub: Run workflow → main → force_refresh activado. Requiere tu sesión y permisos. Al terminar, pulsa Cargar última publicación. No elimina el retraso de las fuentes.';
+    button.insertAdjacentElement('afterend', requestSources);
     document.getElementById('publishedRefreshButton')?.remove();
     document.getElementById('feedStatus')?.setAttribute('aria-live','polite');
     return;
