@@ -3,10 +3,9 @@ name: Update professional market feeds
 on:
   workflow_dispatch:
   schedule:
-    # COT: official weekly report refresh window (Friday/Saturday UTC)
-    - cron: "30 20 * * 5"
-    # Options / dark pools: daily refresh; scripts can later be given intraday schedules
-    - cron: "15 22 * * 1-5"
+    # COT publishes weekly; a Saturday retry handles publication lag.
+    - cron: "30 22 * * 5"
+    - cron: "30 14 * * 6"
 
 permissions:
   contents: write

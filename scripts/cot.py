@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import io
+import hashlib
 import json
 import os
 import re
@@ -73,6 +74,53 @@ def serialize_feed(output):
     return payload
 
 
+def partition_reports(reports):
+    """Preserve all rows/fields, partition by report and reference month.
+    The dashboard's summarized COT is independent of this raw archive.
+    """
+    manifest=[];parts={}
+    for report in reports:
+        source=report['source'];name=source.rsplit('/',1)[-1].removesuffix('.zip')
+        if not re.fullmatch(r'[A-Za-z0-9_]+',name):raise ValueError('Invalid COT source filename')
+        buckets={}
+        for row in report['rows']:
+            day=str(row.get('report_date_as_yyyy-mm-dd') or '')
+            month=day[:7] if re.fullmatch(r'\d{4}-\d{2}-\d{2}',day) else 'unknown'
+            buckets.setdefault(month,[]).append(row)
+        report_index={'source':source,'rowCount':len(report['rows']),'parts':[]}
+        for month,rows in sorted(buckets.items()):
+            path=f'cot/{name}/{month}.json'
+            payload=serialize_feed({'source':source,'referenceMonth':month,'rows':rows})
+            parts[path]=payload
+            report_index['parts'].append({'path':path,'rowCount':len(rows),'bytes':len(payload),'sha256':hashlib.sha256(payload).hexdigest()})
+        manifest.append(report_index)
+    return manifest,parts
+
+
+def previous_reports():
+    if not OUT.exists():return {}
+    old=json.loads(OUT.read_text(encoding='utf-8'))
+    reports={}
+    for report in old.get('reports',[]):
+        if isinstance(report.get('rows'),list):reports[report['source']]=report;continue
+        rows=[]
+        for item in report.get('parts',[]):
+            path=(OUT.parent/item['path']).resolve()
+            if not path.is_relative_to(OUT.parent.resolve()):raise ValueError('Invalid archive path')
+            payload=path.read_bytes()
+            if hashlib.sha256(payload).hexdigest()!=item['sha256']:raise ValueError('Archive checksum mismatch')
+            rows.extend(json.loads(payload)['rows'])
+        reports[report['source']]={'source':report['source'],'rows':rows}
+    return reports
+
+
+def atomic_bytes(path,payload):
+    path.parent.mkdir(parents=True,exist_ok=True)
+    temporary=path.with_suffix('.json.tmp')
+    temporary.write_bytes(payload)
+    temporary.replace(path)
+
+
 def main():
     reports = []
     errors = []
@@ -85,9 +133,15 @@ def main():
 
     if not reports:
         raise SystemExit("CFTC download failed; previous feed preserved: " + json.dumps(errors))
+    if errors:
+        previous=previous_reports()
+        for error in errors:
+            if error['source'] in previous:reports.append(previous[error['source']])
+    manifest,parts=partition_reports(reports)
     now = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     output = {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
+        "format": "monthly partitions",
         "source": "CFTC",
         "lastUpdated": now,
         "dataTimestamp": max((str(r.get("report_date_as_yyyy-mm-dd") or "") for report in reports for r in report["rows"]), default="") or None,
@@ -95,14 +149,14 @@ def main():
         "coverage": {"year": YEAR, "reports": len(reports)},
         "delay": "official COT publication delay",
         "method": "CFTC annual compressed text files; fields preserved after normalization",
-        "reports": reports,
+        "reports": manifest,
         "errors": errors,
     }
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    payload = serialize_feed(output)
-    temporary = OUT.with_suffix(".json.tmp")
-    temporary.write_bytes(payload)
-    temporary.replace(OUT)
+    payload=serialize_feed(output)
+    for name,part in parts.items():
+        path=OUT.parent/name
+        if not path.exists() or path.read_bytes()!=part:atomic_bytes(path,part)
+    atomic_bytes(OUT,payload)
     print(f"Wrote {OUT} with {len(reports)} report files")
 
 
