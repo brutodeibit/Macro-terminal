@@ -43,11 +43,12 @@ def gamma_flip(rows, spot, years, rate=0.04, dividend=0.0, multiplier=100.0):
         found = []
         a = spot * .7
         fa = exposure(a, weight, shift)
+        last_nonzero = (a,fa) if fa != 0 else None
         for i in range(1, 241):
             b = spot * (.7 + .6 * i / 240)
             fb = exposure(b, weight, shift)
-            if fa * fb < 0:
-                lo, hi, flo = a, b, fa
+            if fb != 0 and last_nonzero is not None and last_nonzero[1] * fb < 0:
+                lo, hi, flo = last_nonzero[0], b, last_nonzero[1]
                 for _ in range(35):
                     mid = (lo + hi) / 2
                     fm = exposure(mid, weight, shift)
@@ -58,9 +59,13 @@ def gamma_flip(rows, spot, years, rate=0.04, dividend=0.0, multiplier=100.0):
                 root = (lo + hi) / 2
                 if not found or abs(root - found[-1]) > spot * 1e-6:
                     found.append(root)
+            if fb != 0:
+                last_nonzero = (b,fb)
             a, fa = b, fb
         return found
 
+    # Equal zero over the entire scenario range is not a unique flip.
+    # A zero grid point only counts when nonzero neighbours have opposite signs.
     crossings = roots()
     nearest = min(crossings, key=lambda x: abs(x - spot)) if crossings else None
     result.update(gammaFlip=nearest, zeroGamma=nearest, gammaFlipRoots=crossings,

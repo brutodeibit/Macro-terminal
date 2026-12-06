@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -16,15 +17,11 @@ from urllib.parse import urlsplit
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
-GROUPS = {
-    'market': ['RISK', 'FX', 'GLOBAL', 'ROTATION'],
-    'options': ['SQUAWK', 'OPTIONS', 'EUREX'],
-    'dark': ['DARK_POOLS', 'DARK_PRINTS', 'INFOLIB_PRINTS', 'OHLC'],
-    'macro': ['MEETINGS', 'MACRO', 'EUROSTAT', 'ECONOMIC_CALENDAR', 'RELEASE_CALENDAR',
-              'FX', 'RISK', 'TREASURY', 'CURVES', 'CANADA_CURVE', 'ECB_CURVE',
-              'CANADA_LONG_CURVE', 'JAPAN_CURVE', 'AUSTRALIA_CURVE',
-              'SWISS_CURVE', 'GERMANY_CURVE'],
-}
+# Support both script invocation (Windows launcher) and module imports.
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from v7_refresh_policy import GROUPS
+
 ASSETS = {'index.html', 'claude-preview.html', 'design-preview-v2.html',
           'design-preview-v2.js', 'design-preview-v2.css', 'v7-ui.js',
           'source-refresh.js', 'macro-feed-v7.json', 'macro-feed.json',
@@ -52,18 +49,23 @@ class RefreshManager:
         with self.lock:
             if self.job and self.job['state'] == 'running':
                 return 202, copy.deepcopy(self.job)
-            remaining = self.cooldown - (time.monotonic() - self.last_started.get(group, -1e10))
+            now = time.monotonic()
+            selected = [s for s in GROUPS[group] if now-self.last_started.get(s,-1e10)>=self.cooldown]
+            remaining = max((self.cooldown-(now-self.last_started.get(s,-1e10)) for s in GROUPS[group]),default=0)
+            if selected:
+                remaining = 0
             if remaining > 0:
                 return 429, {'error': 'Espera antes de repetir la consulta de estas fuentes.',
                              'retryAfter': round(remaining) + 1}
-            self.last_started[group] = time.monotonic()
+            for source in selected:
+                self.last_started[source] = now
             self.job = {'id': uuid.uuid4().hex, 'group': group, 'state': 'running',
-                        'startedAt': utc(), 'sources': GROUPS[group], 'progress': []}
+                        'startedAt': utc(), 'sources': selected, 'progress': [{'source':s,'status':'cooldown'} for s in GROUPS[group] if s not in selected]}
             result = copy.deepcopy(self.job)
-        threading.Thread(target=self._run, args=(group,), daemon=True).start()
+        threading.Thread(target=self._run, args=(group,selected), daemon=True).start()
         return 202, result
 
-    def _run(self, group):
+    def _run(self, group, sources):
         try:
             with tempfile.TemporaryDirectory(prefix='macro-refresh-') as tmp:
                 work = Path(tmp)
@@ -72,9 +74,9 @@ class RefreshManager:
                         shutil.copy2(src, work / src.name)
                 shutil.copy2(self.root / 'macro-feed-v7.json', work / 'macro-feed-v7.json')
                 if self.runner:
-                    self.runner(work, GROUPS[group], self._progress)
+                    self.runner(work, sources, self._progress)
                 else:
-                    self._collect(work, GROUPS[group])
+                    self._collect(work, sources)
                 output = work / 'macro-feed-v7.json'
                 feed = json.loads(output.read_text(encoding='utf-8'))
                 if not isinstance(feed.get('economies'), dict) or not feed['economies']:
@@ -83,25 +85,25 @@ class RefreshManager:
                 pending = self.root / 'macro-feed-v7.refresh.tmp'
                 shutil.copyfile(output, pending)
                 os.replace(pending, self.root / 'macro-feed-v7.json')
-                health = {key: feed.get('sourceHealth', {}).get(key, {}) for key in GROUPS[group]}
+                health = {key: feed.get('sourceHealth', {}).get(key, {}) for key in sources}
                 with self.lock:
                     self.job.update(state='completed', finishedAt=utc(),
                                     generatedAt=feed.get('generatedAt'), health=health)
         except Exception as exc:
             with self.lock:
                 self.job.update(state='failed', finishedAt=utc(),
-                                error=str(exc)[:240])
+                                error='Consulta fallida; copia anterior conservada ('+type(exc).__name__+')')
 
     def _progress(self, line):
         # Updater status lines only, never provider responses, tokens or URLs.
         words = line.strip().split()
         if len(words) == 2 and words[0] in {s for values in GROUPS.values() for s in values}:
-            if words[1] in {'processed', 'unchanged_or_unavailable', 'retained'}:
+            if words[1] in {'processed', 'unchanged_or_unavailable', 'retained', 'cached','partial'}:
                 with self.lock:
                     self.job['progress'].append({'source': words[0], 'status': words[1]})
 
     def _collect(self, work, sources):
-        command = [sys.executable, '-u', str(work / 'update_preview.py'), '--force', '--sources', *sources]
+        command = [sys.executable, '-u', str(work / 'update_preview.py')] + (['--force','--sources',*sources] if sources else ['--recalculate'])
         with subprocess.Popen(command, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True, encoding='utf-8', errors='replace') as proc:
             timer = threading.Timer(1800, proc.kill)
@@ -161,7 +163,7 @@ def handler(manager, port):
                 self.reply(200, {'service': 'macro-source-refresh-v1', 'job': manager.status()})
                 return
             name = name.lstrip('/') or 'index.html'
-            if name not in ASSETS:
+            if name not in ASSETS and not re.fullmatch(r'data/cot/fut_(?:fin|disagg)_txt_20\d{2}/(?:20\d{2}-\d{2}|unknown)\.json', name):
                 self.send_error(404)
                 return
             file = manager.root / name

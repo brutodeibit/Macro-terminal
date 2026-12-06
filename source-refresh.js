@@ -32,7 +32,7 @@
     requestSources.rel = 'noopener noreferrer';
     requestSources.className = button.className;
     requestSources.textContent = 'Consultar fuentes ahora ↗';
-    requestSources.title = 'Abre GitHub: Run workflow → main → force_refresh activado. Requiere tu sesión y permisos. Al terminar, pulsa Cargar última publicación. No elimina el retraso de las fuentes.';
+    requestSources.title = 'Abre GitHub: Run workflow → main → elegir grupo → force_refresh activado. Requiere tu sesión y permisos. Al terminar, pulsa Cargar última publicación. No elimina el retraso de las fuentes.';
     button.insertAdjacentElement('afterend', requestSources);
     document.getElementById('publishedRefreshButton')?.remove();
     document.getElementById('feedStatus')?.setAttribute('aria-live','polite');
@@ -46,7 +46,7 @@
     <p style="font-size:13px;line-height:1.6;margin-bottom:16px">La consulta se ejecuta en segundo plano. Los datos retrasados conservan su fecha; consultar de nuevo no elimina el retraso del proveedor.</p>
     <label for="sourceRefreshGroup">Qué quieres actualizar</label>
     <select id="sourceRefreshGroup" style="display:block;width:100%;margin:10px 0 16px;padding:10px;background:#1e293b;border:1px solid #475569;border-radius:8px">
-      <option value="market">Panel global, divisas y sectores</option><option value="options">Opciones y niveles gamma</option><option value="dark">Dark Pools y prints</option><option value="macro">Economías, bancos centrales y tipos</option>
+      <option value="all">Todos</option><option value="market" selected>Precios y mercados</option><option value="bonds">Bonos y crédito</option><option value="options">Opciones</option><option value="dark">Dark Pools y prints</option><option value="economy">Economía</option><option value="central">Bancos centrales</option><option value="flows">Flujos y posicionamiento</option><option value="macro">Economías y tipos (conjunto)</option><option value="recalculate">Recalcular sin consultar</option>
     </select>
     <button type="button" id="sourceRefreshStart" style="background:#2563eb;color:white;border-radius:8px;padding:10px 16px">Consultar ahora</button>
     <p id="sourceRefreshStatus" role="status" aria-live="polite" style="margin-top:16px;font-size:13px;line-height:1.6"></p>
@@ -56,12 +56,12 @@
   const start = dialog.querySelector('#sourceRefreshStart');
   const group = dialog.querySelector('select');
   const list = dialog.querySelector('ul');
-  const names = {market:'Panel global y sectores', options:'Opciones', dark:'Dark Pools y prints', macro:'Economías y tipos'};
-  const states = {processed:'Consulta procesada; revisa la fecha y cobertura', unchanged_or_unavailable:'Sin cambios o sin datos nuevos', retained:'Error: último dato conservado'};
+  const names = {all:'Todas las fuentes',market:'Precios y mercados',bonds:'Bonos y crédito',options:'Opciones',dark:'Dark Pools y prints',economy:'Economía',central:'Bancos centrales',flows:'Flujos y posicionamiento',macro:'Economías y tipos',recalculate:'Recálculo sin red'};
+  const states = {processed:'Consulta procesada; revisa la fecha y cobertura', unchanged_or_unavailable:'Sin cambios o sin datos nuevos', retained:'Error: último dato conservado',partial:'Parcial: algunas observaciones conservadas o cobertura incompleta',cached:'Caché vigente',cooldown:'En espera: consultado recientemente'};
   async function request(url, options = {}) {
     const response = await fetch(url, {...options, cache:'no-store', signal:AbortSignal.timeout(8000)});
     const body = await response.json();
-    if (!response.ok) throw new Error(body.error || 'Servicio no disponible');
+    if (!response.ok) throw new Error((body.error || 'Servicio no disponible')+(body.retryAfter?' · '+Math.ceil(body.retryAfter/60)+' min':''));
     return body;
   }
   async function connect() {
@@ -82,7 +82,9 @@
     list.replaceChildren();
     for (const item of job.progress || []) {
       const row = document.createElement('li');
-      row.textContent = `${item.source}: ${states[item.status] || 'Consultado'}`;
+      const h=job.health?.[item.source];
+      const next=h?.nextCheckAt? ' · próxima consulta desde '+new Date(h.nextCheckAt).toLocaleString('es-ES',{timeZone:'Europe/Madrid'})+' (Madrid)':'';
+      row.textContent = `${item.source}: ${states[item.status] || 'Consultado'}${next}`;
       list.append(row);
     }
     status.textContent = `${names[job.group] || 'Fuentes'} · ${job.state === 'running' ? 'Consultando… puedes seguir usando el monitor.' : 'Consulta terminada.'}`;
@@ -109,7 +111,7 @@
     status.textContent = 'Comprobando el servicio…';
     try {
       const data = await connect();
-      status.textContent = 'Servicio conectado. Una consulta simultánea; mínimo 15 minutos antes de repetir el mismo grupo.';
+      status.textContent = 'Servicio conectado. Una consulta simultánea; mínimo 15 minutos antes de repetir cada fuente.';
       if (data.job?.state === 'running') { lock(true); render(data.job); clearTimeout(timer); poll(); }
     } catch (error) { status.textContent = error.message; }
   });

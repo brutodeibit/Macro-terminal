@@ -19,3 +19,13 @@ assert.equal(vm.runInContext('optionsSelectedProfile(m).expiration',ctx),day(-1)
 assert(vm.runInContext('optionAvailabilityNotice(m)',ctx).includes('no representan posicionamiento vigente'));
 assert(vm.runInContext('optionAvailabilityNotice({ticker:"NONE",profiles:[]})',ctx).includes('cotización no sustituye'));
 console.log('Options recovery: expired history opt-in, explicit selection, default populated OI, dated retention and unavailable states OK');
+
+ctx.sample={profiles:[{expiration:day(1),totalOpenInterest:1,gammaNet:2,maxPain:100},{expiration:day(20),totalOpenInterest:10000,maxPain:101}]};
+vm.runInContext('window.__optExpiration=null;window.__optShowExpired=false',ctx);
+assert.equal(vm.runInContext('optionsSelectedProfile(sample).expiration',ctx),day(20));
+
+vm.runInContext("window.__optTenor='week'",ctx);
+assert.equal(vm.runInContext('optionsSelectedProfile(sample).expiration',ctx),day(1));
+vm.runInContext("window.__optTenor='0dte'",ctx);
+assert.equal(vm.runInContext('optionsSelectedProfile(sample)',ctx),null);
+assert(vm.runInContext('optionAvailabilityNotice(sample)',ctx).includes('No hay vencimientos en este filtro'));

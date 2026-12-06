@@ -115,6 +115,19 @@ async function chart(page,selector) {
     assert.deepEqual(errors,[]);
     if (process.env.MACRO_PREVIEW_SCREEN) await page.screenshot({path:process.env.MACRO_PREVIEW_SCREEN});
 
+    await page.getByRole('button',{name:'Buscar activo o módulo'}).click();
+    await page.getByRole('searchbox',{name:'Buscar activo o módulo'}).fill('SPY');
+    await page.getByRole('button',{name:/Opciones · SPY ·/}).first().click();
+    await page.waitForFunction(()=>window.__optTicker==='SPY'&&location.hash==='#global/opciones/cadena');
+    await page.getByRole('button',{name:'Modo concentración'}).click();
+    assert.equal(await page.locator('html').getAttribute('data-focus'),'true');
+    await page.getByRole('button',{name:'Modo concentración'}).click();
+    await page.getByLabel('Métrica por strike').selectOption('volume');
+    await page.waitForFunction(()=>document.getElementById('opt-oi-chart')?.data?.some(t=>t.name==='Call Volumen'));
+    await page.getByLabel('Métrica por strike').selectOption('oi');
+    await page.getByLabel('Plazo opciones').selectOption('week');
+    assert.equal(await page.evaluate(()=>window.__optTenor),'week');
+    await page.getByLabel('Plazo opciones').selectOption('all');
     const mobile = await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
     const phone = await mobile.newPage();
     await phone.goto(url+'/index.html');

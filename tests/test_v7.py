@@ -2,12 +2,20 @@ import math
 import unittest
 from v7_quant import gamma_flip
 from market_features import _max_pain
-from update_preview import dated_rows
+from update_preview import dated_rows, parse_treasury_xml
 from update_preview import bank_due
 from datetime import datetime, timezone, timedelta
 from v7_curves import store_curve, parse_japan_csv, parse_rba_csv, parse_snb_csv, parse_bundesbank_csv
 
 class V7Tests(unittest.TestCase):
+    def test_treasury_official_xml_date_and_absent_values(self):
+        payload = """<feed xmlns="http://www.w3.org/2005/Atom" xmlns:d="http://schemas.microsoft.com/ado/2007/08/dataservices" xmlns:m="http://schemas.microsoft.com/ado/2007/08/dataservices/metadata"><entry><content><m:properties><d:NEW_DATE>2026-01-02T00:00:00</d:NEW_DATE><d:BC_2YEAR>3.47</d:BC_2YEAR><d:BC_30YEAR m:null="true"/></m:properties></content></entry><entry><content><m:properties><d:NEW_DATE>2026-01-03T00:00:00</d:NEW_DATE></m:properties></content></entry></feed>"""
+        rows = parse_treasury_xml(payload)
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]['date'],'2026-01-02')
+        self.assertEqual(rows[0]['values']['2Y'],3.47)
+        self.assertIsNone(rows[0]['values']['30Y'])
+
     def test_snb_does_not_mix_euro_or_corporate_curves(self):
         text='"CubeId";"rendeiduebd"\n"Date";"D0";"D1";"Value"\n"2026-10-30";"CHF";"2J";"-0.1"\n"2026-10-30";"EUR";"2J";"3.0"\n"2026-10-30";"KTA";"2J";"1.0"'
         self.assertEqual(parse_snb_csv(text), [{'date':'2026-10-30','values':{'2Y':-0.1}}])
@@ -69,5 +77,14 @@ class V7Tests(unittest.TestCase):
         self.assertEqual(t['change1dBp'],2)
         self.assertIsNone(t['change5sBp'])
         self.assertIsNone(t['changeYtdBp'])
+
+    def test_partial_curve_retains_newer_observation_and_missing_tenor(self):
+        f={'economies':{'ca':{}}}
+        store_curve(f,'ca',[{'date':'2026-11-30','values':{'2Y':3.1,'10Y':4.2}}],'source','https://example.com','fixture')
+        store_curve(f,'ca',[{'date':'2026-11-28','values':{'2Y':2.1}}],'source','https://example.com','fixture')
+        tenors={t['term']:t for t in f['economies']['ca']['bonds']['tenors']}
+        self.assertEqual(tenors['2Y']['observedAt'],'2026-11-30')
+        self.assertEqual(tenors['2Y']['yield'],'3.100%')
+        self.assertIn('10Y',tenors)
 
 if __name__=='__main__':unittest.main()

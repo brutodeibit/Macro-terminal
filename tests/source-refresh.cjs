@@ -24,7 +24,7 @@ const {chromium} = require(path.resolve(path.dirname(process.execPath),'../node_
       }
       await route.fulfill({json:body});
     });
-    await page.goto('http://127.0.0.1:8766/');
+    await page.goto((process.env.MACRO_PREVIEW_URL||'http://127.0.0.1:8766')+'/');
     await page.waitForFunction(()=>typeof macroDatabase!=='undefined'&&macroDatabase.__feedMeta);
     await page.locator('#sourceRefreshButton').click();
     await page.getByText('Servicio conectado.',{exact:false}).waitFor();

@@ -26,3 +26,9 @@ const trades=ctx.v7CboePrints([columns,trade('X','OB'),trade('Y','DB'),trade('Y'
 assert.equal(trades.length,1);
 assert.equal(trades[0].category,'Fuera de libro');
 console.log('Print precision: daily anchor, intraday exclusion, table retention and source classification OK');
+
+const cluster=ctx.v7DarkClusters({ohlc:[{...candle,close:150}],prints:[{...print,source:'A',notional:1000},{...print,source:'B',notional:500}]},5);
+assert.equal(cluster.bins.length,2,'Different providers cannot be summed into a purported market total');
+assert.equal(cluster.bins[0].notional,1000);
+assert.equal(cluster.bins[0].sessions,1);
+assert.equal(ctx.v7DarkClusters({ohlc:[{...candle,close:150}],prints:[{...print,notional:100,timestamp:'2026-11-01'}]},1).bins.length,0);

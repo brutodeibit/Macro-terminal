@@ -28,7 +28,7 @@ Los antiguos enlaces de revisión redirigen a la portada.
 - El historial de comunicados usa una lista de hasta tres entradas. Un futuro conector de comunicado sólo debe insertar documentos oficiales con fecha, URL y título; nunca debe borrar un comunicado anterior por un fallo de fuente.
 
 ## GitHub
-Sube el contenido de esta carpeta a la raíz del repositorio que usas para GitHub Pages. El workflow se ejecuta cada 15 minutos y hace commit de `macro-feed.json`.
+Sube el contenido de esta carpeta a la raíz del repositorio que usas para GitHub Pages. El workflow base se programa cada seis horas (`45 */6 * * *`) y V7 cada dos horas (`17 */2 * * *`, UTC). GitHub puede retrasar ejecuciones. Cada recolector usa su propia caché; una descarga no convierte una observación antigua en actual.
 
 Para consensos/forecasts de Trading Economics, añade `TE_API_KEY` como GitHub Secret. Para HY Spread histórico desde FRED, añade `FRED_API_KEY`.
 
@@ -50,5 +50,5 @@ desde un servicio local, sin abrir GitHub. En Windows, abrir
 `Iniciar actualización de fuentes.cmd` y usar `http://127.0.0.1:8766/`.
 La primera ejecución prepara las dependencias de Python. Mantener su ventana
 abierta; los resultados quedan en el ordenador y no publican Pages.
-Para disponer de la consulta en cualquier dispositivo falta alojar el servicio.
+El selector local permite consultar todos los grupos o recalcular sin red. Hay un cooldown de 15 minutos por fuente, incluso cuando se solapan grupos. En Pages, «Consultar fuentes ahora» abre el workflow autenticado con selección de grupo; «Cargar última publicación» solo descarga el snapshot. No hay intermediario remoto desplegado.
 Estado, pruebas y limitaciones: [diagnóstico del 22/11](docs/REFRESCO_Y_COBERTURA_20261122.md).

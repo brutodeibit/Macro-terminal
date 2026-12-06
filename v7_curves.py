@@ -208,10 +208,17 @@ def new_zealand(feed):
 
 def store_curve(feed, eid, rows, source, url, methodology, status='observed'):
     now = datetime.now(timezone.utc)
+    prior=feed['economies'][eid].get('bonds',{})
+    fresh_rows=[r for r in rows if r.get('date') and r['date']<=now.date().isoformat() and any(v is not None for v in r.get('values',{}).values())]
+    if not fresh_rows:raise ValueError(source+': no dated curve observations')
     records = {}
-    for row in rows:
+    # Extend only history produced by the same method/source. Do not calculate
+    # changes across a redefinition of the instrument or an unrelated proxy.
+    if prior.get('source')==source and prior.get('methodology')==methodology:
+        for row in prior.get('history',[]):
+            if str(row.get('date',''))<=now.date().isoformat():records[row['date']]=dict(row.get('values',{}))
+    for row in fresh_rows:
         day = row['date']
-        if day > now.date().isoformat():continue
         records.setdefault(day, {}).update({k:v for k,v in row['values'].items() if v is not None})
     history = [{'date':d,'values':v} for d,v in sorted(records.items()) if v]
     if not history:raise ValueError(source+': no dated curve observations')
@@ -227,9 +234,15 @@ def store_curve(feed, eid, rows, source, url, methodology, status='observed'):
         item['yield']=f'{item.pop("yield_"):.3f}%'
         for n,name in ((1,'change1dBp'),(5,'change5sBp'),(21,'change21sBp')):
             item[name]=round((value-series[-1-n][1])*100,2) if len(series)>n else None
-        prior=[v for d,v in series if d[:4]==str(now.year-1)]
-        item['changeYtdBp']=round((value-prior[-1])*100,2) if prior else None
+        prior_year=[v for d,v in series if d[:4]==str(now.year-1)]
+        item['changeYtdBp']=round((value-prior_year[-1])*100,2) if prior_year else None
         tenors.append(item)
+    previous={r['term']:r for r in prior.get('tenors',[]) if r.get('observedAt') and r.get('yield') is not None}
+    current={r['term']:r for r in tenors}
+    for term,row in previous.items():
+        if term not in current or row['observedAt']>current[term]['observedAt']:
+            current[term]=row
+    tenors=[current[term] for term in terms if term in current]
     feed['economies'][eid]['bonds'] = dict(tenors=tenors,history=history[-520:],date=history[-1]['date'],
         source=source,sourceUrl=url,methodology=methodology,status=status)
 
@@ -251,8 +264,7 @@ def canada(feed):
     prior = feed['economies']['ca'].get('bonds', {})
     store_curve(feed,'ca',rows,'Bank of Canada',base+'group/bond_yields_all/json',
         '3M/1Y: secondary-market Treasury bills; 2Y/5Y/10Y: benchmark bonds. LT: designated long-term benchmark, not an exact 30Y maturity.')
-    feed['economies']['ca']['bonds']['tenors'].extend(
-        row for row in prior.get('tenors', []) if row['term'] in ('20Y', '30Y'))
+    # store_curve conserves prior dated tenors, including long zero-coupon yields.
 
 
 def canada_long(feed):

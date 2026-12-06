@@ -2,6 +2,11 @@ name: Claude V7 preview feed
 on:
   workflow_dispatch:
     inputs:
+      group:
+        description: 'Grupo de fuentes (consulta manual)'
+        type: choice
+        default: all
+        options: [all, market, bonds, options, dark, economy, central, flows, recalculate]
       force_refresh:
         description: 'Consultar fuentes aunque su caché siga vigente'
         type: boolean
@@ -41,11 +46,12 @@ jobs:
           FINRA_API_CLIENT_SECRET: ${{ secrets.FINRA_API_CLIENT_SECRET }}
           FINRA_API_TOKEN: ${{ secrets.FINRA_API_TOKEN }}
           FORCE_REFRESH: ${{ github.event_name == 'workflow_dispatch' && inputs.force_refresh }}
+          REFRESH_GROUP: ${{ inputs.group || 'all' }}
         run: |
           if [ "$FORCE_REFRESH" = "true" ]; then
-            python -u update_preview.py --force
+            python -u update_preview.py --group "$REFRESH_GROUP" --force
           else
-            python -u update_preview.py
+            python -u update_preview.py --group "$REFRESH_GROUP"
           fi
       - name: Validate preview data
         run: python validate_preview.py

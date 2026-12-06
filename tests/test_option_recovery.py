@@ -8,6 +8,23 @@ from v7_option_retention import retain_chains
 
 
 class OptionRecovery(unittest.TestCase):
+    def test_midpoint_iv_fit_and_reject_no_quote_or_no_time_value(self):
+        value=mf._bs_price(100,100,.1,.25,.04,'C')
+        self.assertAlmostEqual(mf._midpoint_model_iv(value-.01,value+.01,100,100,.1,'C'),.25,places=6)
+        self.assertIsNone(mf._midpoint_model_iv(0,2,100,100,.1,'C'))
+        self.assertIsNone(mf._midpoint_model_iv(200,201,100,100,.1,'C'))
+
+    def test_gamma_coverage_weighted_by_positive_oi(self):
+        expiry=datetime.now(timezone.utc)+timedelta(days=30)
+        rows=[{'strike':100,'type':'C','openInterest':100,'gamma':.02,'iv':.2},
+              {'strike':100,'type':'P','openInterest':100,'gamma':.02,'iv':.2}]
+        rows.extend({'strike':k,'type':'C','openInterest':0,'gamma':None,'iv':None} for k in range(110,120))
+        with patch.dict('os.environ',{'MACRO_V7':'1'}):
+            p=mf._option_summary(rows,100,expiry)
+        self.assertEqual(p['gammaOiCoveragePct'],100)
+        self.assertEqual(p['gammaNet'],0)
+        self.assertTrue(all(x['gex'] is not None for x in p['strikeMap']))
+
     def test_reference_does_not_erase_chain_or_change_valuation_spot(self):
         old = {'ticker':'SPY','spot':100,'asOf':'2026-11-17',
                'profiles':[{'expiration':'2026-12-18','strikeMap':[{'strike':100,'callOi':12}]}]}
@@ -33,6 +50,14 @@ class OptionRecovery(unittest.TestCase):
         self.assertEqual(retain_chains([], [old])[0]['ticker'],'GLD')
         ref={'ticker':'GLD','profiles':[]}
         self.assertEqual(retain_chains([ref], [ref]),[ref])
+
+    def test_displaced_model_saved_without_overwriting_new_quote(self):
+        prior={'ticker':'SPY','asOf':'2026-11-20','spot':100,'profiles':[{'expiration':'2026-12-18','contractCode':'SPY','gammaNet':1000,'strikeMap':[{'strike':100}]}]}
+        new={'ticker':'SPY','asOf':'2026-12-01','spot':110,'profiles':[{'expiration':'2026-12-18','contractCode':'SPY','gammaNet':None,'strikeMap':[{'strike':100}]}]}
+        result=retain_chains([new],[prior])[0]
+        self.assertIsNone(result['profiles'][0]['gammaNet'])
+        self.assertEqual(result['lastValidProfiles'][0]['gammaNet'],1000)
+        self.assertEqual(result['lastValidProfiles'][0]['spot'],100)
 
     def test_refresh_preserves_recovery_archive_without_nesting(self):
         archived={'asOf':'2026-11-19','profiles':[{'gammaFlip':100}]}

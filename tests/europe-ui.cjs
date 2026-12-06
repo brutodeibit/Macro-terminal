@@ -7,7 +7,7 @@ const feed=JSON.parse(fs.readFileSync('macro-feed-v7.json','utf8'));
  try{
   const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
-  await page.goto('http://127.0.0.1:8766/#global/opciones/cadena');
+  await page.goto((process.env.MACRO_PREVIEW_URL||'http://127.0.0.1:8766')+'/#global/opciones/cadena');
   await page.waitForFunction(()=>typeof macroDatabase!=='undefined'&&macroDatabase.__feedMeta);
   const market=feed.options.markets.find(m=>m.ticker==='SX5E'),profile=market.profiles.find(p=>p.contractCode==='OESX'&&p.settlementModel?.status==='derived');
   assert(profile,'Real validated OESX profile required for this integration check');

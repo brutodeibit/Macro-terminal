@@ -63,3 +63,12 @@ assert(!vm.runInContext('renderRiskOnOff()',ctx).includes('>0/100<'),'Missing ri
  for(const code of ['SX5E','FEZ','SXXP','EXSA'])assert(europe.includes(code));
  console.log('FX symmetry, meeting links and same-day expiry: OK');
 }
+
+ctx.emptyEco={indicators:[],rates:{},conference:{},bonds:{tenors:[]}};
+assert.equal(vm.runInContext('macroInterpretation(emptyEco).score',ctx),null);
+assert.equal(vm.runInContext('macroInterpretation(emptyEco).confidence',ctx),0);
+ctx.ecoFixture={indicators:[{name:'CPI',date:new Date().toISOString().slice(0,10),actual:'3%',est:'2%',cat:'INFLACIÓN'}],rates:{},conference:{},bonds:{tenors:[]}};
+const baseMacro=vm.runInContext('macroInterpretation(ecoFixture).score',ctx);
+ctx.ecoFixture.indicators.push({...ctx.ecoFixture.indicators[0]});
+ctx.ecoFixture.bonds.tenors.push({term:'2Y',observedAt:new Date().toISOString().slice(0,10),change1dBp:8});
+assert.equal(vm.runInContext('macroInterpretation(ecoFixture).score',ctx),baseMacro,'Repeated indicator / bond reaction cannot double count fundamental score');

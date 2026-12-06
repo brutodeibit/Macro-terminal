@@ -1,5 +1,5 @@
 import unittest
-from v7_infolib import normalize, update
+from v7_infolib import normalize, update, merge_prints
 from unittest.mock import patch, Mock
 
 
@@ -33,3 +33,9 @@ class InfoLibTests(unittest.TestCase):
     def test_reject_inconsistent_or_nonfinite_value(self):
         for value in (50000, float('nan')):
             self.assertIsNone(normalize(dict(date='2026-11-13 04:08 PM', symbol='AAPL', price=100, size=200, avg_paid=value)))
+
+    def test_repeat_identical_prints_in_same_batch_not_collapsed(self):
+        row=normalize(dict(date='2026-11-13 04:08 PM',symbol='AAPL',price=100,size=200,avg_paid=20000))
+        result=merge_prints([], [row,row])
+        self.assertEqual(len(result),2)
+        self.assertEqual(len(merge_prints(result,[row,row])),2)

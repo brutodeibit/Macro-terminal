@@ -11,7 +11,7 @@
     ['mercado','Panel de mercado',[
       ['resumen','Resumen','sec-resumen'],['regimen','Régimen','sec-risk'],
       ['divisas','Divisas y carry','sec-fx'],['regiones','Mercados regionales','sec-global-markets'],
-      ['bonos','Bonos y crédito','sec-sentiment'],['rotacion','Rotación','sec-rotation']
+      ['bonos','Bonos y crédito','sec-bond-market'],['rotacion','Rotación','sec-rotation']
     ]],
     ['sentimiento','Sentimiento',[
       ['bolsa','Bolsa y amplitud','sec-sentiment'],['cripto','Crypto Fear & Greed','sec-sentiment'],
@@ -233,7 +233,7 @@
     const flow = section?.querySelector('#crypto-etf-flows');
     const children = [...(section?.children ?? [])];
     const index = children.indexOf(flow);
-    if (index < 2 || index === children.length-1) return;
+    if (index < 2) return;
     children.forEach((node,i) => {
       node.dataset.sentimentView = i === 0 ? 'bolsa' : i === index ? 'etf' : i > index ? 'bonos' : 'cripto';
     });
@@ -371,6 +371,31 @@
     document.querySelector('main').scrollTo({top:0,behavior:'instant'});
   }
 
+  function quickNavigation() {
+    const dialog=make('dialog',{class:'v2-command-dialog','aria-label':'Buscar activo o módulo'});
+    const query=make('input',{type:'search',placeholder:'Ej. SPY, QQQ, Japón, COT','aria-label':'Buscar activo o módulo'});
+    const results=make('div',{class:'v2-command-results'});
+    const close=button('Cerrar',()=>dialog.close());
+    dialog.append(make('div',{class:'v2-command-head'},query,close),results);
+    document.body.append(dialog);
+    const normalize=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+    function refresh(){
+      const items=[];
+      for(const [group,name,tabs] of globalGroups)for(const [id,label] of tabs)items.push([name+' · '+label,()=>navigate('global/'+group+'/'+id)]);
+      for(const [id,data] of Object.entries(macroDatabase))if(data?.id===id)items.push([data.name+' · '+id.toUpperCase(),()=>navigate('economia/'+id+'/semana')]);
+      for(const item of optionsDisplayCatalog(macroDatabase.__options||{}))items.push(['Opciones · '+item.code+' · '+item.label,()=>{window.__optTicker=item.code;window.__optFamily=item.family;window.__optExpiration=null;window.__optTenor='all';if(location.hash==='#global/opciones/cadena')renderActive({replace:true});else navigate('global/opciones/cadena');}]);
+      for(const symbol of Object.keys(macroDatabase.__darkPoolPrints?.assets||{}))items.push(['Dark Pools · '+symbol,()=>{window.__darkPoolTicker=symbol;if(location.hash==='#global/darkpools/dark')renderActive({replace:true});else navigate('global/darkpools/dark');}]);
+      const q=normalize(query.value.trim());
+      results.replaceChildren(...items.filter(([label])=>normalize(label).includes(q)).slice(0,30).map(([label,action])=>button(label,()=>{dialog.close();action();})));
+      if(!results.children.length)results.append(make('p',null,'Sin coincidencias'));
+    }
+    const open=()=>{query.value='';refresh();dialog.showModal();query.focus();};
+    query.addEventListener('input',refresh);
+    query.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();results.querySelector('button')?.click();}});
+    document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();if(!dialog.open)open();}});
+    return button('Buscar',open,{'aria-label':'Buscar activo o módulo','title':'Ctrl+K'});
+  }
+
   function buildChrome() {
     const originalHeader = $('countryTitle').closest('header');
     originalHeader.classList.add('v2-header');
@@ -387,8 +412,9 @@
       input.addEventListener('change',() => savePreference('mode',key));
       segmented.append(make('label',null,input,make('span',null,name)));
     }
+    const focusMode=button('Concentración',()=>{const on=root.dataset.focus!=='true';root.dataset.focus=String(on);focusMode.setAttribute('aria-pressed',String(on));drawVisible();},{'aria-pressed':'false','aria-label':'Modo concentración'});
     const toolbar = make('div',{class:'v2-topbar'},context,
-      make('div',{class:'v2-preferences'},make('label',null,'Tema ',select),segmented));
+      make('div',{class:'v2-preferences'},quickNavigation(),focusMode,make('label',null,'Tema ',select),segmented));
     originalHeader.before(toolbar);
     $('countryTitle').before(make('div',{class:'v2-kicker'},'MACRO MONITOR'));
     const groups = make('nav',{class:'v2-groups','aria-label':'Módulos globales'},globalGroups.map(([id,name]) =>

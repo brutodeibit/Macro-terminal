@@ -45,6 +45,18 @@ class SourceRefreshTests(unittest.TestCase):
         self.assertEqual(manager.status()['progress'], [{'source': 'OPTIONS', 'status': 'processed'}])
         self.assertEqual(manager.start('options')[0], 429)
 
+    def test_overlapping_groups_share_per_source_cooldown(self):
+        seen=[]
+        def runner(work,sources,progress):
+            seen.append(sources)
+        manager=RefreshManager(self.root,runner)
+        manager.start('market');self.finish(manager)
+        manager.start('dark');self.finish(manager)
+        self.assertIn('OHLC',seen[0]);self.assertNotIn('OHLC',seen[1])
+        self.assertIn({'source':'OHLC','status':'cooldown'},manager.status()['progress'])
+        manager.start('recalculate');self.finish(manager)
+        self.assertEqual(seen[-1],[])
+
     def test_failed_collection_preserves_previous_snapshot(self):
         def runner(work, *_):
             (work / self.feed.name).write_text('{invalid')

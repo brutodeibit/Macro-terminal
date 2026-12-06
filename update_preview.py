@@ -13,6 +13,7 @@ import update_feed as legacy
 import v7_curves
 import v7_eurex
 import v7_infolib
+from v7_refresh_policy import GROUPS, due, health_record, content, source_outcome
 
 ROOT = Path(__file__).resolve().parent
 TARGET = ROOT / 'macro-feed-v7.json'
@@ -33,47 +34,36 @@ def dated_rows(rows, key='date'):
     return [out[k] for k in sorted(out)]
 
 
-def treasury(feed):
-    url = 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView'
-    labels = {'3 Mo':'3M','1 Yr':'1Y','2 Yr':'2Y','5 Yr':'5Y','10 Yr':'10Y','20 Yr':'20Y','30 Yr':'30Y'}
+TREASURY_XML = 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml'
+
+
+def parse_treasury_xml(text):
+    """Official Atom/OData feed, independent of the dynamic HTML table."""
+    ns = {'m':'http://schemas.microsoft.com/ado/2007/08/dataservices/metadata',
+          'd':'http://schemas.microsoft.com/ado/2007/08/dataservices'}
+    labels = {'BC_3MONTH':'3M','BC_1YEAR':'1Y','BC_2YEAR':'2Y','BC_5YEAR':'5Y',
+              'BC_10YEAR':'10Y','BC_20YEAR':'20Y','BC_30YEAR':'30Y'}
     records = []
-    # Annual table supplies the genuine session history, including prior-year YTD base.
+    for row in ET.fromstring(text).findall('.//m:properties',ns):
+        day = (row.findtext('d:NEW_DATE',default='',namespaces=ns) or '')[:10]
+        values = {tenor:legacy.num(row.findtext('d:'+key,default='',namespaces=ns))
+                  for key,tenor in labels.items()}
+        if any(v is not None for v in values.values()):
+            records.append({'date':day,'values':values})
+    return dated_rows(records)
+
+
+def treasury(feed):
+    records = []
+    # Annual API retains the genuine prior-year YTD base; do not scrape the HTML UI.
     for year in (NOW().year - 1, NOW().year):
-        soup = legacy.BeautifulSoup(legacy.get(url, {'type':'daily_treasury_yield_curve', 'field_tdr_date_value':year}).text, 'html.parser')
-        for table in soup.find_all('table'):
-            rows = [[c.get_text(' ', strip=True) for c in tr.find_all(['th','td'])] for tr in table.find_all('tr')]
-            if not rows or '2 Yr' not in rows[0]:
-                continue
-            header = rows[0]
-            for cells in rows[1:]:
-                try:
-                    day = datetime.strptime(cells[0], '%m/%d/%Y').date().isoformat()
-                except (ValueError, IndexError):
-                    continue
-                values = {labels[h]:legacy.num(cells[i]) for i,h in enumerate(header) if h in labels and i < len(cells)}
-                records.append({'date':day, 'values':values})
-    records = dated_rows(records)
-    if not records:
-        raise ValueError('Treasury returned no dated yield rows')
-    latest = records[-1]
-    bonds = feed['economies']['us'].setdefault('bonds', {})
-    bonds['history'] = records[-520:]
-    tenors = []
-    for term in labels.values():
-        series = [(r['date'], r['values'].get(term)) for r in records if r['values'].get(term) is not None]
-        if not series:
-            continue
-        day, value = series[-1]
-        prev_year = [v for d,v in series if d[:4] == str(NOW().year-1)]
-        item = {'term':term,'yield':f'{value:.3f}%', 'isKey':term in ('2Y','10Y'),
-                'observedAt':day, 'publishedAt':None, 'fetchedAt':NOW().isoformat(),
-                'source':'U.S. Treasury', 'sourceUrl':url, 'unit':'percent',
-                'status':'observed', 'methodology':'Official constant maturity par yield; not an individual bond'}
-        for n, name in ((1,'change1dBp'),(5,'change5sBp'),(21,'change21sBp')):
-            item[name] = round((value-series[-n-1][1])*100, 2) if len(series)>n else None
-        item['changeYtdBp'] = round((value-prev_year[-1])*100, 2) if prev_year else None
-        tenors.append(item)
-    bonds.update(tenors=tenors, date=latest['date'], source='U.S. Treasury', sourceUrl=url)
+        response = legacy.get(TREASURY_XML, {'data':'daily_treasury_yield_curve','field_tdr_date_value':year})
+        rows = parse_treasury_xml(response.text)
+        if not rows:
+            raise ValueError(f'Treasury XML returned no dated yield rows for {year}')
+        records.extend(rows)
+    v7_curves.store_curve(feed,'us',dated_rows(records),'U.S. Treasury',TREASURY_XML,
+        'Official constant maturity par yield; not an individual bond')
 
 
 def etf_flows(feed):
@@ -94,6 +84,8 @@ def etf_flows(feed):
             for n in (5,21):
                 data[f'netFlow{n}d'] = round(sum(r['netFlowUsdM'] for r in history[-n:]),2) if len(history)>=n else None
             dest[symbol] = data
+    if not errors:
+        feed.setdefault('sourceWarnings', {}).pop('ETF',None)
     if errors:
         feed.setdefault('sourceWarnings', {})['ETF'] = 'Retained previous data: '+', '.join(errors)
     if not dest:
@@ -108,7 +100,9 @@ def dark_ohlc(feed):
 def finalize(feed):
     """Archive real snapshots once per observation day and expiry, never backfill."""
     from v7_economy_state import synchronize
+    from v7_bank_schedule import apply_cached
     synchronize(feed,NOW().date().isoformat())
+    apply_cached(feed,NOW(),legacy.CENTRAL_BANK_EVENTS)
     for economy in feed.get('economies',{}).values():
         indicator_history = economy.setdefault('indicatorHistory', {})
         for indicator in economy.get('indicators', []):
@@ -150,7 +144,7 @@ def finalize(feed):
     options = feed.get('options',{})
     archive = options.setdefault('dailySnapshots',{})
     for market in options.get('markets',[]):
-        if market.get('referenceOnly') or str(market.get('dataStatus','')).startswith('UNAVAILABLE'):
+        if market.get('referenceOnly') or market.get('retainedChain') or str(market.get('dataStatus','')).startswith('UNAVAILABLE'):
             continue
         ticker = market.get('ticker')
         for profile in market.get('profiles',[]):
@@ -162,7 +156,7 @@ def finalize(feed):
                     profile.pop(key, None)
             key = ticker+':'+str(profile.get('expiration'))+((':'+profile['contractCode']) if profile.get('contractCode') else '')
             stamp = str(profile.get('observedAt') or market.get('asOf') or '')[:10]
-            row = {'date':stamp, 'expiration':profile.get('expiration'), 'source':profile.get('source') or market.get('source'),
+            row = {'date':stamp, 'dateBasis':'observation' if profile.get('observedAt') else 'snapshot capture', 'expiration':profile.get('expiration'), 'source':profile.get('source') or market.get('source'),
                    **{k:profile.get(k) for k in ('callOi','putOi','callVolume','putVolume','gammaNet','gammaFlip','callWallOi','putWallOi','maxPain')}}
             archive[key] = dated_rows(archive.get(key,[])+[row])[-90:]
     feed['weeklyFxSchema'] = {'version':1,'status':'awaiting_user_examples','fields':[
@@ -170,7 +164,7 @@ def finalize(feed):
         'hypothesis','catalysts','invalidation','observedPriceReaction'], 'automaticTrading':False}
 
 
-def bank_due(eid, checked_at, now=None):
+def bank_due(eid, checked_at, now=None, schedule=None):
     now = now or NOW()
     try:
         age = now - datetime.fromisoformat(checked_at)
@@ -179,6 +173,10 @@ def bank_due(eid, checked_at, now=None):
     if age < timedelta(0):
         return True
     nearby = any(e['economyId']==eid and -timedelta(hours=3) <= now-datetime.fromisoformat(e['date'].replace('Z','+00:00')) <= timedelta(days=2) for e in legacy.CENTRAL_BANK_EVENTS)
+    for day in (schedule or {}).get(eid,{}).get('dates',[]):
+        try:
+            if -1 <= (now.date()-datetime.strptime(day,'%Y-%m-%d').date()).days <= 2:nearby=True
+        except (TypeError,ValueError):continue
     return age >= timedelta(hours=2 if nearby else 24)
 
 
@@ -186,7 +184,7 @@ def meetings(feed, force=False):
     bootstrap = json.loads((ROOT/'v7-meeting-bootstrap.json').read_text(encoding='utf-8'))
     for eid,cfg in legacy.CENTRAL_BANK_PUBLICATIONS.items():
         conference = feed['economies'][eid].setdefault('conference', {})
-        if not force and not bank_due(eid, conference.get('lastOfficialCheck')):
+        if not force and not bank_due(eid, conference.get('lastOfficialCheck'),schedule=feed.get('officialBankSchedule')):
             continue
         archive = list(conference.get('meetingArchive', []))
         previous_press_links = {row['date']: row['pressConferenceUrl'] for row in archive if row.get('date') and row.get('pressConferenceUrl')}
@@ -298,10 +296,14 @@ def curves(feed):
 
 
 def calendar(feed):
+    from v7_bank_schedule import refresh, events
     legacy.update_central_bank_calendar(feed)
-    for eid, economy in feed.get('economies',{}).items():
-        candidates = [e for e in legacy.CENTRAL_BANK_EVENTS if e['economyId']==('eu' if eid=='de' else eid) and datetime.fromisoformat(e['date'].replace('Z','+00:00'))>NOW()]
-        economy.setdefault('rates',{})['nextMeeting'] = min((e['date'][:10] for e in candidates), default='Calendario por actualizar')
+    schedule=refresh(feed,legacy.get,NOW(),legacy.CENTRAL_BANK_EVENTS)
+    cal=feed.setdefault('economicCalendar',{})
+    old=[e for e in cal.get('events',[]) if not str(e.get('event','')).lower().startswith(('fed ·','bce ·','boe ·','boj ·','snb ·','rba ·','rbnz ·','boc ·'))]
+    cal['events']=sorted(old+events(schedule,legacy.CENTRAL_BANK_EVENTS),key=lambda e:e.get('date',''))
+    cal['bankScheduleStatus']='partial' if any(v['status']!='retrieved' for v in schedule.values()) else 'retrieved'
+
 
 def release_calendar(feed):
     from v7_calendar import update
@@ -374,27 +376,28 @@ def run(selected=None, force=False):
     os.environ['MACRO_V7'] = '1'
     feed = json.loads((TARGET if TARGET.exists() else ROOT/'macro-feed.json').read_text(encoding='utf-8'))
     health = feed.setdefault('sourceHealth', {})
-    for name in selected or JOBS:
+    candidates = list(JOBS) if selected is None else [name for name in JOBS if name in set(selected)]
+    for name in candidates:
         fn, hours = JOBS[name]
         prior = health.get(name, {})
-        if not force and prior.get('checkedAt') and NOW()-datetime.fromisoformat(prior['checkedAt']) < timedelta(hours=hours):
+        if not due(prior, hours, NOW(), force):
+            print(name, 'cached', flush=True)
             continue
         old = copy.deepcopy(feed)
-        before = json.dumps(feed, sort_keys=True)
+        before = content(feed)
         try:
             preserved_flows = copy.deepcopy(feed.get('cryptoSentiment',{}).get('spotEtfFlows',{}))
             if name == 'MEETINGS':fn(feed, force=force)
             else:fn(feed)
             if name == 'CRYPTO' and preserved_flows:
                 feed.setdefault('cryptoSentiment',{})['spotEtfFlows'] = preserved_flows
-            changed = json.dumps(feed, sort_keys=True) != before
-            health[name] = {'checkedAt':NOW().isoformat(), 'intervalHours':hours,
-                            'status':'processed' if changed else 'unchanged_or_unavailable',
-                            'changed':changed}
+            changed = content(feed) != before
+            health[name] = health_record(prior,hours,NOW(),source_outcome(name,feed,changed),changed)
         except Exception as exc:
             feed = old
             health = feed.setdefault('sourceHealth', {})
-            health[name] = {'checkedAt':NOW().isoformat(),'status':'retained','error':str(exc)[:180], 'intervalHours':hours}
+            health[name] = health_record(prior,hours,NOW(),'retained',False)
+            health[name]['error'] = type(exc).__name__
         print(name, health[name]['status'], flush=True)
         feed['sourceHealth'] = health
         finalize(feed)
@@ -422,6 +425,11 @@ def run(selected=None, force=False):
 if __name__ == '__main__':
     p = argparse.ArgumentParser()
     p.add_argument('--sources', nargs='+', choices=JOBS)
+    p.add_argument('--group', choices=GROUPS)
     p.add_argument('--force', action='store_true')
+    p.add_argument('--recalculate', action='store_true', help='Recalculate reviewed evidence without network queries')
     a = p.parse_args()
-    run(a.sources, a.force)
+    if a.recalculate:
+        run([], False)
+    else:
+        run(a.sources if a.sources is not None else (GROUPS[a.group] if a.group else None), a.force)
