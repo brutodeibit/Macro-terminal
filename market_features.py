@@ -1828,7 +1828,7 @@ def update_dark_pool_prints(feed):
  prints=[]; sources=[]; assets={}
  universe={
   "SPY":{"label":"SPY","proxyFor":"S&P 500 E-Mini"},"QQQ":{"label":"QQQ","proxyFor":"Nasdaq-100"},"DIA":{"label":"DIA","proxyFor":"Dow Jones"},
-  "UUP":{"label":"UUP","proxyFor":"DXY / USD Index"},"FXE":{"label":"FXE","proxyFor":"Euro FX"},"GLD":{"label":"GLD","proxyFor":"Gold"},"SLV":{"label":"SLV","proxyFor":"Silver"},
+  "UUP":{"label":"UUP","proxyFor":"DXY / USD Index"},"FXE":{"label":"FXE","proxyFor":"Euro FX"},"GLD":{"label":"GLD","proxyFor":"Gold"},"IAU":{"label":"iShares Gold Trust","proxyFor":"Gold"},"SLV":{"label":"SLV","proxyFor":"Silver"},
   "USO":{"label":"USO","proxyFor":"WTI"},"BNO":{"label":"BNO","proxyFor":"Brent"},"AAPL":{"label":"AAPL","proxyFor":"Equity"},"NVDA":{"label":"NVDA","proxyFor":"Equity"},"IWM":{"label":"IWM","proxyFor":"Small Caps"}
  }
  # Capitol Whale's free page has no dated, priced equity tape per row and also

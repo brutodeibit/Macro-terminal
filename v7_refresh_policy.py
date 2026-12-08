@@ -53,6 +53,8 @@ def content(value):
 # The report is a coverage summary, never substitutes observation timestamps.
 def source_outcome(name, feed, changed):
     warnings=feed.get('sourceWarnings',{})
+    if name=='INFOLIB_PRINTS' and warnings.get(name):
+        return 'authorization_required'
     if name=='ETF' and warnings.get('ETF'):
         return 'partial'
     if name=='OPTIONS':

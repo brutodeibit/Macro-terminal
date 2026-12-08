@@ -3,6 +3,7 @@ from v7_infolib import normalize, update, merge_prints
 from unittest.mock import patch, Mock
 
 
+@patch.dict('os.environ', {'INFOLIB_PUBLIC_FEED_AUTHORIZED':'true'})
 class InfoLibTests(unittest.TestCase):
     def test_visible_rows_update_counts_and_source_status_idempotently(self):
         rows = [dict(date='2026-11-13 04:08 PM', symbol='AAPL', price=100, size=200, avg_paid=20000)]
@@ -39,3 +40,26 @@ class InfoLibTests(unittest.TestCase):
         result=merge_prints([], [row,row])
         self.assertEqual(len(result),2)
         self.assertEqual(len(merge_prints(result,[row,row])),2)
+
+    def test_gold_backfill_then_incremental_preserves_observation_date(self):
+        row = dict(date='2026-03-10 04:00 PM', symbol='GLD', price=100, size=20, avg_paid=2000)
+        feed = {'darkPoolPrints': {'assets': {'GLD': {}, 'SPY': {}}}}
+        with patch('market_features.get', side_effect=[
+                Mock(json=lambda: {'raw':[row, dict(row,symbol='IAU')]}),
+                Mock(json=lambda: {'raw':[dict(row,symbol='OTHER')]})]) as get:
+            update(feed)
+            update(feed)
+        self.assertEqual([call.args[1]['limit'] for call in get.call_args_list], [5000,2000])
+        assets=feed['darkPoolPrints']['assets']
+        for ticker in ('GLD','IAU'):
+            self.assertEqual(assets[ticker]['observedAt'],'2026-03-10')
+            self.assertEqual(assets[ticker]['infoLibSampleRows'],0)
+            self.assertEqual(len(assets[ticker]['prints']),1)
+        self.assertEqual(assets['SPY']['prints'],[])
+
+    def test_requires_source_permission_before_any_request(self):
+        with patch.dict('os.environ', {'INFOLIB_PUBLIC_FEED_AUTHORIZED':''}), patch('market_features.get') as get:
+            feed={'darkPoolPrints':{'assets':{}}}
+            update(feed)
+            get.assert_not_called()
+            self.assertIn('INFOLIB_PRINTS',feed['sourceWarnings'])

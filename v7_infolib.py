@@ -1,6 +1,7 @@
 """Provider-reported off-exchange rows; date precision only until timezone verified."""
 from datetime import datetime, timezone
 import math
+import os
 from collections import Counter
 
 URL='https://infolib.org/market-dashboard/get-darkpools-raw'
@@ -42,15 +43,29 @@ def merge_prints(existing, incoming):
 
 
 def update(feed):
+    # Explicit grant includes automated retrieval and publication in this public feed.
+    if os.environ.get('INFOLIB_PUBLIC_FEED_AUTHORIZED') != 'true':
+        feed.setdefault('sourceWarnings', {})['INFOLIB_PRINTS'] = (
+            'InfoLib requiere autorización de extracción y redistribución. '
+            'Se conserva la fecha de las operaciones históricas.')
+        return
     import market_features as mf
-    rows=mf.get(URL,{'limit':2000}).json().get('raw',[])
+    prior = feed.get('darkPoolPrints', {}).get('infolib', {})
+    # One historical backfill, then smaller incremental reads on the existing schedule.
+    limit = 2000 if prior.get('archiveCheckedAt') else 5000
+    rows=mf.get(URL,{'limit':limit}).json().get('raw',[])
     normalized=[p for row in rows if (p:=normalize(row))]
     if not normalized:raise ValueError('No valid provider rows')
+    feed.get('sourceWarnings', {}).pop('INFOLIB_PRINTS', None)
     section=feed.setdefault('darkPoolPrints',{});assets=section.setdefault('assets',{})
     fetched = datetime.now(timezone.utc).isoformat()
+    if any(p['ticker']=='IAU' for p in normalized):
+        assets.setdefault('IAU', {'ticker':'IAU', 'label':'iShares Gold Trust', 'proxyFor':'Gold'})
     visible = []
     for symbol,asset in assets.items():
         incoming=[p for p in normalized if p['ticker']==symbol]
+        asset['infoLibCheckedAt'] = fetched
+        asset['infoLibSampleRows'] = len(incoming)
         existing=asset.get('prints',[])
         asset['prints']=merge_prints(existing,incoming)
         if incoming:
@@ -67,6 +82,6 @@ def update(feed):
     section['visiblePrintCount'] = len(visible)
     section['sources'] = list(dict.fromkeys(section.get('sources', []) + ['InfoLib']))
     section['dataStatus'] = 'PARTIAL · provider-reported rows; other sources may be stale or unavailable'
-    section['infolib']={'fetchedAt':fetched,'rows':len(normalized),'sourceUrl':URL,
+    section['infolib']={'archiveCheckedAt':prior.get('archiveCheckedAt') or fetched,'requestedLimit':limit,'fetchedAt':fetched,'rows':len(normalized),'sourceUrl':URL,
                        'visibleRows':sum(p.get('sourceMode') == 'PROVIDER_REPORTED' for p in visible),
                        'note':'Partial provider sample; identical rows without IDs are retained by observed multiplicity, not assumed unique between polls. Provider-reported rows. Timezone not supplied: plotted by date only on daily charts; no BUY/SELL or institution inference.'}
