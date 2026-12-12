@@ -3,6 +3,14 @@ from data_integrity import bls_observation, transform_monthly
 from market_features import _option_gex
 
 class IntegrityTests(unittest.TestCase):
+    def test_bls_missing_observations_do_not_abort_other_series(self):
+        rows = [
+            {'year':'2026','period':'M11','value':'-'},
+            {'year':'2026','period':'M10','value':'4.3'},
+            {'year':'2026','period':'M09','value':'NaN'},
+        ]
+        self.assertEqual(bls_observation(rows,'LNS14000000'),(4.3,'2026-10','level'))
+
     def test_month_gap_is_not_previous_month(self):
         self.assertIsNone(transform_monthly({'2026-01':100,'2026-03':110},'2026-03','change'))
     def test_payroll_is_change_in_thousands(self):

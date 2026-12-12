@@ -173,6 +173,9 @@ def update_us(feed):
   row=by.get(name) or {'cat':cat,'name':name,'actual':'','est':'','surprise':'','date':'','imp':'★'*imp,'source':'FRED','rateImpact':sign}
   if row.get('date')!=d:row.update(est='',surprise='')
   row.update(actual=fmt(v,unit),date=d,source='Federal Reserve Bank of St. Louis (FRED)',rateImpact=sign)
+  row['sourceUrl']='https://fred.stlouisfed.org/series/'+sid
+  if sid in ('PCEPI','PCEPILFE'):
+   row['transformation']='yoy'
   if name not in by:inds.append(row)
  # BLS one request for all series
  try:

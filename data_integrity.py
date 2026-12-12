@@ -23,9 +23,17 @@ def transform_monthly(rows, period, mode):
     raise ValueError(mode)
 
 def bls_observation(rows, series):
-    values = {f"{r['year']}-{r['period'][1:]}": float(r['value'])
-              for r in rows if r.get('period','').startswith('M')
-              and 1 <= int(r['period'][1:]) <= 12}
+    values = {}
+    for row in rows:
+        try:
+            period = row['period']
+            if not period.startswith('M') or not 1 <= int(period[1:]) <= 12:
+                continue
+            value = float(row['value'])
+            if math.isfinite(value):
+                values[f"{row['year']}-{period[1:]}"] = value
+        except (KeyError, TypeError, ValueError):
+            continue
     if not values:
         return None
     period = max(values)
