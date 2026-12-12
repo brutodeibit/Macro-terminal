@@ -29,3 +29,15 @@ assert.equal(vm.runInContext('optionsSelectedProfile(sample).expiration',ctx),da
 vm.runInContext("window.__optTenor='0dte'",ctx);
 assert.equal(vm.runInContext('optionsSelectedProfile(sample)',ctx),null);
 assert(vm.runInContext('optionAvailabilityNotice(sample)',ctx).includes('No hay vencimientos en este filtro'));
+ctx.profile={expiration:day(7),contractCode:'SPXW',gammaNet:null,gammaFlip:null};
+ctx.history={ticker:'SPX',source:'Yahoo',lastValidProfiles:[
+ {expiration:day(7),contractCode:'SPXW',gammaNet:1234567,gammaFlip:5320,asOf:day(-2),source:'Yahoo'},
+ {expiration:day(7),contractCode:'SPX',gammaFlip:1111,asOf:day(-1),source:'Yahoo'},
+ {expiration:day(8),contractCode:'SPXW',gammaFlip:2222,asOf:day(-1),source:'Yahoo'}
+]};
+const history=vm.runInContext('historicalGammaNote(history,profile)',ctx);
+assert.match(history,/histórico del mismo contrato/);
+assert.match(history,/5[.,]?320|5320/);
+assert.match(history,/1\.2M/);
+assert(!history.includes('1111')&&!history.includes('2222'));
+assert.equal(ctx.profile.gammaFlip,null,'Historical fallback does not overwrite the current profile');

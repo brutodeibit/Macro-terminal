@@ -1310,6 +1310,23 @@ function optionSnapshotNotice(m){
  const stale=m.retainedChain||age===null||age>2;
  return '<div class="metric rounded-xl p-3 mt-3 border '+(stale?'border-amber-600/50':'border-slate-700')+'"><b class="text-xs '+(stale?'text-amber-300':'text-emerald-300')+'">'+(stale?'DATOS HISTÓRICOS / SNAPSHOT ANTIGUO':'SNAPSHOT DISPONIBLE · RETRASADO')+'</b><div class="text-[11px] text-gray-300 mt-1">Activo '+esc(m.ticker||'—')+' · fecha del snapshot '+esc(m.asOf||'sin fecha')+'. Los muros y el GEX pertenecen al vencimiento indicado, no son niveles en tiempo real. '+esc(m.timestampConvention||'')+'</div></div>';
 }
+function historicalGammaNote(m, profile) {
+ if (!profile?.expiration || !profile.contractCode || m.ticker==='VIX') return '';
+ if (profile.gammaFlip!=null && profile.gammaNet!=null) return '';
+ const historical=(m.lastValidProfiles||[]).filter(row=>
+  row.expiration===profile.expiration && row.contractCode===profile.contractCode &&
+  row.source && row.source===(profile.source||m.source) &&
+  Number.isFinite(Date.parse(row.observedAt||row.asOf||''))
+ );
+ historical.sort((a,b)=>Date.parse(b.observedAt||b.asOf)-Date.parse(a.observedAt||a.asOf)
+  || Date.parse(b.asOf||b.observedAt)-Date.parse(a.asOf||a.observedAt));
+ const lines=[['Gamma Flip','gammaFlip',n=>fmtNum(n,2)],['GEX neto','gammaNet',fmtCompactMoney]].flatMap(([label,key,format])=>{
+  if (profile[key]!=null) return [];
+  const row=historical.find(x=>Number.isFinite(x[key])&&(key!=='gammaFlip'||x[key]>0));
+  return row?['<li>'+label+' '+format(row[key])+' · '+esc(row.observedAt||row.asOf)+' · '+esc(row.source)+'</li>']:[];
+ });
+ return lines.length?'<div class="mt-2 text-xs"><b>Último cálculo guardado · histórico del mismo contrato</b><ul>'+lines.join('')+'</ul></div>':'';
+}
 function optionAvailabilityNotice(m){
  const all=(m.profiles||[]).filter(p=>/^\d{4}-\d{2}-\d{2}$/.test(p.expiration||''));
  const today=new Date().toISOString().slice(0,10);
@@ -1322,13 +1339,13 @@ function optionAvailabilityNotice(m){
  const quality=(p?.chainQuality?'<p class="text-xs text-gray-400 mt-2">Muestra recibida: '+p.chainQuality.receivedContracts+' contratos · '+p.chainQuality.validBidAskContracts+' con bid/ask válido · '+p.chainQuality.validProviderIvContracts+' con IV de proveedor · '+(p.chainQuality.modeledMidpointIvContracts||0)+' IV modelada · '+p.chainQuality.missingOiContracts+' sin OI informado. Cobertura del mercado sin verificar.</p>':'')+(p?.oiStatus?'<p class="text-xs text-amber-300 mt-2">'+esc(p.oiStatus)+'</p>':'')+
   (p?.strikeMapTotalStrikes?'<p class="text-xs text-gray-400 mt-2">Gráfico: '+(p.strikeMap||[]).length+' de '+p.strikeMapTotalStrikes+' strikes recibidos · '+fmtNum(p.strikeMapOiCoveragePct,1)+'% del OI devuelto por la fuente. La cadena puede ser parcial: Max Pain y muros describen solo esa muestra.</p>':'')+
   (p?.gammaFlip==null?'<p class="text-xs text-amber-300 mt-2">Cobertura de IV ponderada por OI: '+(p?.gammaFlipCoveragePct==null?'—':fmtNum(p.gammaFlipCoveragePct,1)+'%')+' · Gamma Flip de '+esc(p?.expiration||'este vencimiento')+': '+esc(p?.gammaFlipStatus||'sin IV y OI suficientes para un modelo verificable')+'. Puedes seleccionar otra expiración del mismo activo.</p>':'');
- return '<div id="options-availability" class="metric rounded-xl p-4">'+filtered+unavailable+(m.retainedChain?'<p class="text-sm text-amber-200">La fuente no entregó una cadena nueva. Se conserva la anterior con su precio y fecha originales.</p>':'')+(all.length?optionSnapshotNotice(m):'')+quality+control+warning+'</div>';
+ return '<div id="options-availability" class="metric rounded-xl p-4">'+filtered+unavailable+(m.retainedChain?'<p class="text-sm text-amber-200">La fuente no entregó una cadena nueva. Se conserva la anterior con su precio y fecha originales.</p>':'')+(all.length?optionSnapshotNotice(m):'')+quality+historicalGammaNote(m,p)+control+warning+'</div>';
 }
 function optionRecoveryArchive(m){
  const old=m.recoveryArchive;if(!old&&!m.lastValidProfiles?.length)return '';
  const cell=v=>v==null?'—':fmtNum(v,2);
- const rows=[...(old?.profiles||[]).map(p=>({...p,asOf:old?.asOf,source:old?.source})),...(m.lastValidProfiles||[])].map(p=>'<tr><td class="p-2">'+esc(p.expiration||'sin vencimiento')+'<div class="text-xs text-gray-400">'+esc(p.contractCode||'')+' · '+esc(p.asOf||'sin fecha')+' · '+esc(p.source||'')+'</div></td><td class="p-2">'+cell(p.totalOpenInterest)+'</td><td class="p-2">'+cell(p.ivAtm)+'</td><td class="p-2">'+cell(p.maxPain)+'</td><td class="p-2">'+cell(m.ticker==='VIX'?null:p.gammaFlip)+'</td><td class="p-2">'+cell(p.callWallOi??p.callWall)+'</td><td class="p-2">'+cell(p.putWallOi??p.putWall)+'</td></tr>').join('');
- return '<details id="options-recovery-archive" class="metric rounded-xl p-4"><summary class="cursor-pointer text-sm">Consultar datos anteriores a la pérdida · '+esc(old?.asOf||'capturas fechadas')+'</summary><p class="text-xs text-amber-300 mt-3">HISTÓRICO · '+esc(old?.source||'')+'. Valores guardados antes del fallo, con la metodología de aquella captura. No son niveles actuales; pueden incluir contratos caducados.</p><div class="overflow-x-auto"><table class="text-xs w-full mt-3"><thead><tr><th>Vencimiento</th><th>OI contratos</th><th>IV %</th><th>Max Pain</th><th>Gamma Flip</th><th>Call Wall</th><th>Put Wall</th></tr></thead><tbody>'+rows+'</tbody></table></div></details>';
+ const rows=[...(old?.profiles||[]).map(p=>({...p,asOf:old?.asOf,source:old?.source})),...(m.lastValidProfiles||[])].map(p=>'<tr><td class="p-2">'+esc(p.expiration||'sin vencimiento')+'<div class="text-xs text-gray-400">'+esc(p.contractCode||'')+' · '+esc(p.asOf||'sin fecha')+' · '+esc(p.source||'')+'</div></td><td class="p-2">'+cell(p.totalOpenInterest)+'</td><td class="p-2">'+cell(p.ivAtm)+'</td><td class="p-2">'+cell(p.maxPain)+'</td><td class="p-2">'+cell(m.ticker==='VIX'?null:p.gammaFlip)+'</td><td class="p-2">'+fmtCompactMoney(p.gammaNet)+'</td><td class="p-2">'+cell(p.callWallOi??p.callWall)+'</td><td class="p-2">'+cell(p.putWallOi??p.putWall)+'</td></tr>').join('');
+ return '<details id="options-recovery-archive" class="metric rounded-xl p-4"><summary class="cursor-pointer text-sm">Consultar datos anteriores a la pérdida · '+esc(old?.asOf||'capturas fechadas')+'</summary><p class="text-xs text-amber-300 mt-3">HISTÓRICO · '+esc(old?.source||'')+'. Valores guardados antes del fallo, con la metodología de aquella captura. No son niveles actuales; pueden incluir contratos caducados.</p><div class="overflow-x-auto"><table class="text-xs w-full mt-3"><thead><tr><th>Vencimiento</th><th>OI contratos</th><th>IV %</th><th>Max Pain</th><th>Gamma Flip</th><th>GEX neto</th><th>Call Wall</th><th>Put Wall</th></tr></thead><tbody>'+rows+'</tbody></table></div></details>';
 }
 function optionSnapshotHistory(m,p){
  if(!p?.expiration)return '';
