@@ -162,18 +162,63 @@ def fred_csv(sid):
  except Exception as e:print('FRED',sid,e)
  return None
 
+BEA_PERSONAL_INCOME = 'https://www.bea.gov/data/income-saving/personal-income'
+
+
+def bea_pce_release():
+ """Read the explicit year-over-year sentence from the official current release."""
+ landing = BeautifulSoup(get(BEA_PERSONAL_INCOME).text, 'html.parser')
+ for link in landing.find_all('a', href=True):
+  path = link['href']
+  match = re.fullmatch(r'/news/(20\d{2})/personal-income-and-outlays-([a-z]+)-\1', path)
+  if link.get_text(' ', strip=True) == 'Current Release' and match:
+   break
+ else:
+  raise ValueError('BEA current release link missing')
+ source = 'https://www.bea.gov' + path
+ period = datetime.strptime(match[2].title()+' '+match[1],'%B %Y').strftime('%Y-%m')
+ page = BeautifulSoup(get(source).text, 'html.parser')
+ text = re.sub(r'\s+',' ',' '.join(page.stripped_strings))
+ paragraph = re.search(
+  r'From the same month one year ago, the PCE price index for [A-Za-z]+ (increased|decreased) ([0-9.]+) percent\s*\. '
+  r'Excluding food and energy, the PCE price index (?:also )?(increased|decreased) ([0-9.]+) percent from one year ago\s*\.',
+  text, re.I)
+ if not paragraph:
+  raise ValueError('BEA year-over-year paragraph missing')
+ def signed(direction, value):
+  return float(value) * (-1 if direction.lower()=='decreased' else 1)
+ return {'PCEPI':signed(*paragraph.groups()[:2]),'PCEPILFE':signed(*paragraph.groups()[2:])},period,source
+
+
 def update_us(feed):
  us=feed.setdefault('economies',{}).setdefault('us',{}); inds=us.setdefault('indicators',[]); by={x.get('name'):x for x in inds}
  # FRED series are fetched individually. BLS series are fetched together below.
+ bea_pce = None
+ bea_checked = False
  for name,(sid,cat,sign,imp,unit) in FRED.items():
   res=fred_csv(sid)
+  source='Federal Reserve Bank of St. Louis (FRED)'
+  source_url='https://fred.stlouisfed.org/series/'+sid
+  if not res and sid in ('PCEPI','PCEPILFE'):
+   if not bea_checked:
+    bea_checked = True
+    try:
+     bea_pce = bea_pce_release()
+    except (ValueError, requests.RequestException) as exc:
+     print('BEA PCE', type(exc).__name__)
+   if bea_pce:
+    values,period,source_url=bea_pce
+    old=by.get(name,{})
+    if old.get('transformation')=='yoy' and old.get('actual') and str(old.get('date',''))[:7]>=period:
+     continue
+    res=(values[sid],period)
+    source='U.S. Bureau of Economic Analysis (BEA)'
   if not res:continue
   v,d=res
   if sid in ('ICNSA','CCNSA'):v/=1000
   row=by.get(name) or {'cat':cat,'name':name,'actual':'','est':'','surprise':'','date':'','imp':'★'*imp,'source':'FRED','rateImpact':sign}
   if row.get('date')!=d:row.update(est='',surprise='')
-  row.update(actual=fmt(v,unit),date=d,source='Federal Reserve Bank of St. Louis (FRED)',rateImpact=sign)
-  row['sourceUrl']='https://fred.stlouisfed.org/series/'+sid
+  row.update(actual=fmt(v,unit),date=d,source=source,sourceUrl=source_url,rateImpact=sign)
   if sid in ('PCEPI','PCEPILFE'):
    row['transformation']='yoy'
   if name not in by:inds.append(row)

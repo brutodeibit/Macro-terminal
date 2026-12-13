@@ -3,6 +3,21 @@ from data_integrity import bls_observation, transform_monthly
 from market_features import _option_gex
 
 class IntegrityTests(unittest.TestCase):
+    def test_bea_pce_uses_explicit_annual_rates(self):
+        from unittest.mock import patch, Mock
+        from update_feed import bea_pce_release
+        link = '<a href="/news/2026/personal-income-and-outlays-october-2026">Current Release</a>'
+        body = (
+            '<p>From the preceding month, the PCE price index increased 0.3 percent.</p>'
+            '<p>From the same month one year ago, the PCE price index for October increased <b>3.8 percent</b>. '
+            'Excluding food and energy, the PCE price index decreased 0.2 percent from one year ago.</p>'
+        )
+        with patch('update_feed.get', side_effect=[Mock(text=link),Mock(text=body)]):
+            values, period, source = bea_pce_release()
+        self.assertEqual(values, {'PCEPI':3.8,'PCEPILFE':-0.2})
+        self.assertEqual(period, '2026-10')
+        self.assertTrue(source.startswith('https://www.bea.gov/news/'))
+
     def test_bls_missing_observations_do_not_abort_other_series(self):
         rows = [
             {'year':'2026','period':'M11','value':'-'},
