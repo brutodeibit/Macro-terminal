@@ -1408,12 +1408,15 @@ function optionAlternateMetrics(raw,m,p){
  return lines.length?'<div class="metric rounded-xl p-4 mt-3"><b>Mismo contrato y vencimiento · otras fuentes</b><div class="overflow-auto"><table class="text-xs mt-2"><tbody>'+lines.join('')+'</tbody></table></div><p class="text-xs mt-2">Cada lectura conserva su propio snapshot. Selecciona la fuente para ver sus gráficos y supuestos.</p></div>':'';
 }
 function optionAggregateCard(m){
- const a=m.aggregateExposure;
+ const privateChain=window.__privateOptionChains?.[m.ticker];
+ const candidates=[privateChain?.aggregateExposure,m.aggregateExposure].filter(Boolean);
+ const a=candidates.find(x=>/tradytics/i.test(x.source||'')&&!x.retained&&Date.now()-Date.parse(x.observedAt)<=4*86400000&&Number.isFinite(x.netGex))||m.aggregateExposure||candidates[0];
  if(!a)return '';
- const metrics=[['netGex','GEX neto',value=>fmtCompactMoney(value)],['gexFlipPrice','Gamma Flip',fmtNum],['callWall','Call Wall',fmtNum],['putWall','Put Wall',fmtNum]]
-  .filter(([key])=>Number.isFinite(a[key])).map(([key,label,format])=>'<div><dt>'+label+'</dt><dd class="font-bold">'+format(a[key],2)+'</dd></div>').join('');
+ const metrics=[['netGex','GEX neto',value=>fmtCompactMoney(value)],['gexFlipPrice','Gamma Flip',fmtNum],['callWall','Call Wall',fmtNum],['putWall','Put Wall',fmtNum],['maxPain','Max Pain',fmtNum]]
+ .map(([key,label,format])=>'<div><dt>'+label+'</dt><dd class="font-bold">'+(Number.isFinite(a[key])?format(a[key],2):'N/D')+'</dd></div>').join('');
  const age=(Date.now()-Date.parse(a.observedAt))/86400000;
- return '<div class="metric rounded-xl p-4"><div class="flex flex-wrap justify-between gap-2"><b>SPX · exposición agregada</b><span class="mini-pill">'+(a.retained||age>4?'Histórica':'Modelo de proveedor')+'</span></div><dl class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs mt-3">'+metrics+'</dl><p class="text-xs mt-2">'+esc(a.observedAt)+' · <a class="underline" href="https://squawkflow.com/docs/endpoints" target="_blank" rel="noopener noreferrer">SquawkFlow</a> · universo de vencimientos sin desglose confirmado.</p></div>';
+ const source=a.source||(a===privateChain?.aggregateExposure?privateChain.source:null)||(m.ticker==='SPX'?'SquawkFlow':'Proveedor no identificado');
+ return '<div class="metric rounded-xl p-4"><div class="flex flex-wrap justify-between gap-2"><b>'+esc(m.ticker)+' · exposición agregada</b><span class="mini-pill">'+(a.retained||!Number.isFinite(age)||age>4?'Histórica / fecha no verificada':'Modelo de proveedor')+'</span></div><dl class="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs mt-3">'+metrics+'</dl><p class="text-xs mt-2">'+esc(a.observedAt||'Fecha no disponible')+' · '+esc(source)+' · exposición agregada; no equivale a un vencimiento individual.</p></div>';
 }
 function optionsAllProfiles(m){
  const today=new Date().toISOString().slice(0,10);
