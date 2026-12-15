@@ -1328,6 +1328,11 @@ function optionSourceCatalog(raw){
  const privateChain=window.__privateOptionChains?.[raw.ticker];
  return privateChain?{...raw,alternativeChains:[...(raw.alternativeChains||[]),privateChain]}:raw;
 }
+function optionTradyticsPriority(chain,p){
+ const day=optionObservationDay(chain,p);
+ const age=(Date.now()-Date.parse(day+'T00:00:00Z'))/86400000;
+ return Number(/tradytics/i.test(chain.source||'')&&!chain.retainedChain&&Number.isFinite(age)&&age>=-1&&age<=4&&(Number.isFinite(p.gammaNet)||(Number.isFinite(p.gammaFlip)&&p.gammaFlip>0)));
+}
 function optionAutoChain(raw){
  const available=[raw,...(raw.alternativeChains||[])].filter(c=>!c.retainedChain&&(!c.ticker||c.ticker===raw.ticker));
  const explicit=window.__optExpiration;
@@ -1338,14 +1343,14 @@ function optionAutoChain(raw){
  // Compare observation dates, never HTTP refresh times. Keep all metrics on one chain.
  return choices.sort((a,b)=>{
   const recency=optionObservationDay(b.chain,b.p).localeCompare(optionObservationDay(a.chain,a.p));
-  return recency||optionMapQuality(b.p)-optionMapQuality(a.p)||
+  return optionTradyticsPriority(b.chain,b.p)-optionTradyticsPriority(a.chain,a.p)||recency||optionMapQuality(b.p)-optionMapQuality(a.p)||
    Number(!!b.p.referencePriceObservedAt)-Number(!!a.p.referencePriceObservedAt);
  })[0].chain;
 }
 function optionSourceView(raw){
  const m=optionSourceCatalog(raw);
  const source=window.__optSources?.[m.ticker];
- const alternative=source?(m.alternativeChains||[]).find(x=>x.source===source):optionAutoChain(m);
+ const alternative=source?[m,...(m.alternativeChains||[])].find(x=>x.source===source):optionAutoChain(m);
  return alternative&&alternative!==m?{...m,...alternative,stats:m.stats,alternativeChains:m.alternativeChains,
   quoteObservedAt:alternative.quoteObservedAt||null,retainedChain:!!alternative.retainedChain}:m;
 }
@@ -1359,7 +1364,8 @@ function optionExpiryChoices(m){
   if(chain.retainedChain||(chain.ticker&&chain.ticker!==m.ticker))continue;
   for(const p of optionsUsableProfiles(chain)){
    const key=optionProfileKey(p),day=optionObservationDay(chain,p),old=choices.get(key);
-   if(!old||day>old.day||(day===old.day&&optionMapQuality(p)>optionMapQuality(old.p)))choices.set(key,{day,p});
+   const priority=optionTradyticsPriority(chain,p);
+   if(!old||priority>old.priority||(priority===old.priority&&(day>old.day||(day===old.day&&optionMapQuality(p)>optionMapQuality(old.p)))))choices.set(key,{day,p,priority});
   }
  }
  return choices.size?[...choices.values()].map(item=>item.p).sort((a,b)=>a.expiration.localeCompare(b.expiration)):optionsUsableProfiles(m);
