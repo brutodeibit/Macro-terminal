@@ -52,3 +52,10 @@ La primera ejecución prepara las dependencias de Python. Mantener su ventana
 abierta; los resultados quedan en el ordenador y no publican Pages.
 El selector local permite consultar todos los grupos o recalcular sin red. Hay un cooldown de 15 minutos por fuente, incluso cuando se solapan grupos. En Pages, «Consultar fuentes ahora» abre el workflow autenticado con selección de grupo; «Cargar última publicación» solo descarga el snapshot. No hay intermediario remoto desplegado.
 Estado, pruebas y limitaciones: [diagnóstico del 22/11](docs/REFRESCO_Y_COBERTURA_20261122.md).
+
+
+## Publicación y respaldo
+
+La versión de referencia es `index.html` en https://brutodeibit.github.io/Macro-terminal/. Los cambios aprobados se integran en esa web. Las ramas de trabajo sirven para comprobarlos antes de publicar.
+
+Antes de publicar se guarda una referencia recuperable de la versión pública. Una vez verificada la nueva versión, se actualiza el respaldo de referencia. Se conservan el historial de Git y los cambios recientes. Las claves y los datos privados de proveedores permanecen fuera del repositorio público.

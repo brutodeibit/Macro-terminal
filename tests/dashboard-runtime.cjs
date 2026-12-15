@@ -18,6 +18,16 @@ vm.runInContext(`Object.assign(macroDatabase,feed.economies); for(const [k,v] of
 for(const fn of ['renderRiskOnOff','renderFxComparator','renderGlobalMarkets','renderCotSection','renderOptionsSection','renderDarkPoolSection','renderRotationSection','renderCryptoBondSection']){
  const result=vm.runInContext(fn+'()',ctx);assert.equal(typeof result,'string');assert(result.length>0);console.log(fn+': OK');
 }
+const optionMap=vm.runInContext(`optionQuantPanel({ticker:'SPY',spot:100,source:'Fixture'},{
+ expiration:'2026-12-18',contractCode:'SPY',gammaNet:-1000,gammaPositive:2000,gammaNegative:-3000,
+ gammaFlip:102,callWallOi:104,putWallOi:96,ivAtm:20,
+ expectedRanges:{reference:100,source:'Fixture',asOf:'2026-12-11',horizons:[
+  {horizon:'1D',ivPct:20,ivBasis:'exact',ivExpiries:['2026-12-18'],annualPeriods:252,
+   bands:[{sigma:1,move:2,movePct:2,lower:98,upper:102}]}]}
+})`,ctx);
+assert(optionMap.includes('Negativo')&&optionMap.includes('1.00× el rango 1D'));
+assert(optionMap.includes('Call Wall · OI')&&optionMap.includes('Put Wall · OI'));
+assert(optionMap.includes('GEX positivo')&&optionMap.includes('GEX negativo'));
 vm.runInContext("macroDatabase.__riskOnOff={score:null,assets:[]}",ctx);
 assert(!vm.runInContext('renderRiskOnOff()',ctx).includes('>0/100<'),'Missing risk score must not become zero');
 {
@@ -74,3 +84,6 @@ const baseMacro=vm.runInContext('macroInterpretation(ecoFixture).score',ctx);
 ctx.ecoFixture.indicators.push({...ctx.ecoFixture.indicators[0]});
 ctx.ecoFixture.bonds.tenors.push({term:'2Y',observedAt:new Date().toISOString().slice(0,10),change1dBp:8});
 assert.equal(vm.runInContext('macroInterpretation(ecoFixture).score',ctx),baseMacro,'Repeated indicator / bond reaction cannot double count fundamental score');
+
+ctx.testCurve={date:'2026-11-30',history:[{date:'2026-11-30',values:{'2Y':.376,'10Y':.583}}],tenors:[{term:'10Y',yield:'0.492%',observedAt:'2026-12-11'}]};
+assert.equal(vm.runInContext("curveDatePoints(testCurve).find(p=>p.term==='10Y').y",ctx),.583);

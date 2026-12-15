@@ -41,3 +41,31 @@ assert.match(history,/5[.,]?320|5320/);
 assert.match(history,/1\.2M/);
 assert(!history.includes('1111')&&!history.includes('2222'));
 assert.equal(ctx.profile.gammaFlip,null,'Historical fallback does not overwrite the current profile');
+
+ctx.scopes={ticker:'SPX',profiles:[
+ {expiration:day(7),contractCode:'SPX',totalOpenInterest:10000},
+ {expiration:day(7),contractCode:'SPXW',totalOpenInterest:100,gammaNet:-20,gammaFlip:5300,expectedRanges:{}}]};
+vm.runInContext('window.__optTenor=null;window.__optExpiration=null',ctx);
+assert.equal(vm.runInContext('optionsSelectedProfile(scopes).contractCode',ctx),'SPXW');
+vm.runInContext('window.__optExpiration=optionProfileKey(scopes.profiles[0])',ctx);
+assert.equal(vm.runInContext('optionsSelectedProfile(scopes).contractCode',ctx),'SPX');
+
+ctx.original={ticker:'NDX',source:'public',profiles:[
+ {expiration:day(1),contractCode:'NDXP',valuationAt:day(-1),totalOpenInterest:2500},
+ {expiration:day(5),contractCode:'NDX',valuationAt:day(-1),totalOpenInterest:3000}]};
+ctx.privateChain={ticker:'NDX',source:'private',profiles:[
+ {expiration:day(5),contractCode:'NDX',valuationAt:day(-1),totalOpenInterest:100,gammaFlip:100,gammaNet:-900},
+ {expiration:day(5),contractCode:'NDXP',valuationAt:day(-1),totalOpenInterest:110,gammaFlip:103,gammaNet:-250}]};
+vm.runInContext('macroDatabase.__options={markets:[original]};window.__optSources={};window.__privateOptionChains={NDX:privateChain};window.__optExpiration=null;',ctx);
+const calc=code=>vm.runInContext(code,ctx);
+assert.equal(calc('optionSourceView(original).source'),'private');
+assert.equal(calc('optionExpiryChoices(optionSourceView(original)).length'),3);
+calc('window.__optExpiration=optionProfileKey(original.profiles[1])');
+assert.equal(calc('optionsSelectedProfile(optionSourceView(original)).gammaFlip'),100);
+calc('window.__optExpiration=optionProfileKey(original.profiles[0])');
+assert.equal(calc('optionSourceView(original).source'),'public');
+calc("window.__optExpiration=null;window.__optSources.NDX='public'");
+assert.equal(calc('optionSourceView(original).source'),'public');
+ctx.privateChain.profiles.forEach(p=>p.valuationAt=day(-4));
+calc('window.__optSources.NDX=""');
+assert.equal(calc('optionSourceView(original).source'),'public');

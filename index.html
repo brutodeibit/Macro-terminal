@@ -94,6 +94,36 @@
         @media(max-width:640px){.theme-switcher{width:100%;justify-content:space-between}.theme-switcher select{flex:1;max-width:none}}
         @media(prefers-reduced-motion:reduce){body[class*="theme-"],body[class*="theme-"] .card,body[class*="theme-"] .glass,body[class*="theme-"] .metric{transition:none!important}}
 
+
+        .theme-switcher{flex-wrap:wrap}
+        .theme-switcher #macroIntensitySelect{min-width:102px}
+        .option-workspace-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.35rem;padding:.38rem;background:var(--ui-panel-alt);border:1px solid var(--ui-border);border-radius:var(--ui-radius)}
+        .option-workspace-tabs button{min-height:44px;padding:.45rem;color:var(--ui-muted);font-size:.875rem;border:1px solid transparent;border-radius:calc(var(--ui-radius) * .65)}
+        .option-workspace-tabs button[aria-pressed=true]{color:var(--ui-text);background:var(--ui-panel);border-color:var(--ui-accent)}
+        .option-workspace-tabs button:focus-visible,.theme-switcher select:focus-visible{outline:2px solid var(--ui-accent);outline-offset:2px}
+        .option-expiry-table{min-width:900px;font-size:.78rem}
+        .option-expiry-table th,.option-expiry-table td{text-align:left;padding:.65rem .52rem;border-bottom:1px solid var(--ui-border);vertical-align:top}
+        .option-expiry-table thead th{color:var(--ui-accent)}
+        body.theme-graphite,html.macro-v2[data-theme=graphite] body{--hud-angle:90deg;--hud-size:24px;--hud-display:repeating-linear-gradient(90deg,transparent 0 23px,var(--ui-glow) 23px 24px)}
+        body.theme-turquoise,html.macro-v2[data-theme=carbon] body{--hud-size:21px;--hud-display:radial-gradient(circle at 1px 1px,var(--ui-glow) 1px,transparent 1.5px)}
+        body.theme-blue,html.macro-v2[data-theme=institutional] body{--hud-size:36px;--hud-display:linear-gradient(90deg,var(--ui-glow) 1px,transparent 1px),linear-gradient(var(--ui-glow) 1px,transparent 1px)}
+        body.theme-gold,html.macro-v2[data-theme=gold] body{--hud-size:32px;--hud-display:repeating-linear-gradient(135deg,transparent 0 14px,var(--ui-glow) 14px 15px)}
+        body.theme-mystic,html.macro-v2[data-theme=mystic] body{--hud-size:100%;--hud-display:repeating-radial-gradient(circle at 86% 30%,transparent 0 15px,var(--ui-glow) 16px 17px)}
+        body.visual-essential{background:var(--ui-bg);transition:none}
+        body.visual-essential .card,body.visual-essential .glass,body.visual-essential .metric{box-shadow:none;background:var(--ui-panel);transition:none}
+        body.visual-advanced .option-workspace-tabs button,body.visual-ultra .option-workspace-tabs button{transition:background-color .18s ease,border-color .18s ease}
+        body.visual-ultra .glass,html.macro-v2[data-mode=ultra] .glass{position:relative;isolation:isolate}
+        body.visual-ultra .glass::before,html.macro-v2[data-mode=ultra] .glass::before{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;background-image:var(--hud-display);background-size:var(--hud-size) var(--hud-size);mask-image:linear-gradient(93deg,transparent 25%,#000 85%);z-index:-1}
+        body.visual-ultra .glass::after,html.macro-v2[data-mode=ultra] .glass::after{content:"";position:absolute;inset:10px;pointer-events:none;z-index:-1;
+          background:linear-gradient(var(--ui-accent),var(--ui-accent)) right top/24px 1px no-repeat,
+          linear-gradient(var(--ui-accent),var(--ui-accent)) right top/1px 18px no-repeat,
+          linear-gradient(var(--ui-accent),var(--ui-accent)) left bottom/24px 1px no-repeat,
+          linear-gradient(var(--ui-accent),var(--ui-accent)) left bottom/1px 18px no-repeat;opacity:.65}
+        body.visual-ultra .option-workspace-tabs button[aria-pressed=true],html.macro-v2[data-mode=ultra] .option-workspace-tabs button[aria-pressed=true]{box-shadow:inset 0 -3px 0 var(--ui-accent),inset 0 0 16px var(--ui-glow)}
+        body:is(.visual-advanced,.visual-ultra) .feed-arrived,html.macro-v2:not([data-mode=essential]) .feed-arrived{animation:feed-arrived .22s ease-out both}
+        @keyframes feed-arrived{from{background:var(--ui-glow);transform:translateY(2px)}to{background:transparent;transform:translateY(0)}}
+        @media(max-width:640px){.option-workspace-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.theme-switcher #macroIntensitySelect{min-width:90px}}
+        @media(prefers-reduced-motion:reduce),(max-width:640px){body.visual-ultra .glass::before,html.macro-v2[data-mode=ultra] .glass::before{mask-image:none;opacity:.24}body:is(.visual-advanced,.visual-ultra) .feed-arrived,html.macro-v2:not([data-mode=essential]) .feed-arrived{animation:none}}
     </style>
 </head>
 <body class="flex min-h-screen overflow-hidden">
@@ -140,6 +170,11 @@
                         <option value="blue">Institutional Blue</option>
                         <option value="gold">Obsidian Gold</option>
                         <option value="mystic">Mystic Carbon</option>
+                    </select>
+                    <select id="macroIntensitySelect" aria-label="Intensidad visual" onchange="setVisualIntensity(this.value)">
+                        <option value="essential">Esencial</option>
+                        <option value="advanced">Avanzado</option>
+                        <option value="ultra">Ultra</option>
                     </select>
                 </div>
                 <div class="flex items-center gap-2 text-xs bg-gray-900 border border-gray-800 text-gray-400 px-3 py-1.5 rounded-full w-fit">
@@ -1073,8 +1108,16 @@
             }).join('');
         }
 
+        function curveDatePoints(bonds){
+            const terms=['3M','1Y','2Y','5Y','10Y','20Y','30Y','LT'];
+            const values=(bonds.history||[]).findLast(row=>row.date===bonds.date)?.values;
+            if(values)return terms.filter(term=>Number.isFinite(values[term])).map(term=>({term,y:values[term]}));
+            return (bonds.tenors||[]).filter(row=>row.observedAt===bonds.date)
+                .map(row=>({term:row.term,y:verifiedBondYield(row)})).filter(row=>Number.isFinite(row.y));
+        }
+
         function renderCurveChart(data){
-            const pts=(data.bonds?.tenors||[]).map(t=>({term:t.term,y:verifiedBondYield(t)})).filter(p=>Number.isFinite(p.y));
+            const pts=curveDatePoints(data.bonds||{});
             if(pts.length<2) return `<div class="curve-wrap text-xs text-gray-500">Sin suficientes vencimientos para dibujar la curva.</div>`;
             const W=900,H=300,L=48,R=22,T=18,B=48;
             const ys=pts.map(p=>p.y), minY=Math.min(...ys), maxY=Math.max(...ys);
@@ -1273,11 +1316,98 @@ const INSTRUMENT_NAMES={
         }
 
         
+function optionMarkets(o){return [...(o.markets||[]),...(window.__authorizedFutures||[])];}
 function optionsDisplayCatalog(o){
- const codes=['SPX','SPY','NDX','QQQ','DJX','DIA','RUT','IWM','DAX','EWG','SX5E','FEZ','SXXP','EXSA','GLD','IAU','SLV','USO','BNO','VIX','IBIT','BTC','ETH','AAPL','NVDA','HYG','LQD','TLT','SGOV'];
+ const codes=['SPX','SPY','NDX','QQQ','DJX','DIA','RUT','IWM','DAX','EXS1','EWG','SX5E','EUN2','FEZ','SXXP','EXSA','GLD','IAU','SLV','USO','BNO','VIX','IBIT','BTC','ETH','AAPL','NVDA','HYG','LQD','TLT','SGOV','OGBS','OGBM','OGBL','OGBX'];
  const items=o.catalog||[];
  const extras={DJX:{code:'DJX',family:'Dow Jones',label:'DJX · opciones del Dow (escala 1/100)',kind:'index_option'},EWG:{code:'EWG',family:'DAX',label:'iShares MSCI Germany ETF · proxy Alemania',kind:'etf'},FEZ:{code:'FEZ',family:'EURO STOXX 50',label:'SPDR EURO STOXX 50 ETF',kind:'etf'},LQD:{code:'LQD',family:'Macro · Crédito',label:'iShares Investment Grade Corporate Bond ETF',kind:'etf'},SGOV:{code:'SGOV',family:'Macro · Duración',label:'iShares 0–3 Month Treasury Bond ETF · sin cadena confirmada',kind:'etf'}};
- return codes.map(c=>items.find(x=>String(x.code||'').toUpperCase()===c)||extras[c]).filter(Boolean);
+ return codes.map(c=>items.find(x=>String(x.code||'').toUpperCase()===c)||extras[c]).filter(Boolean)
+  .concat((window.__authorizedFutures||[]).map(x=>({code:x.ticker,family:x.family,label:x.name,kind:'future_option'})));
+}
+function optionSourceCatalog(raw){
+ const privateChain=window.__privateOptionChains?.[raw.ticker];
+ return privateChain?{...raw,alternativeChains:[...(raw.alternativeChains||[]),privateChain]}:raw;
+}
+function optionAutoChain(raw){
+ const available=[raw,...(raw.alternativeChains||[])].filter(c=>!c.retainedChain&&(!c.ticker||c.ticker===raw.ticker));
+ const explicit=window.__optExpiration;
+ const candidates=available.map(chain=>({chain,p:optionsSelectedProfile(chain)})).filter(({p})=>p);
+ if(!candidates.length)return raw;
+ const matching=explicit?candidates.filter(({p})=>optionProfileKey(p)===explicit):[];
+ const choices=matching.length?matching:candidates;
+ // Compare observation dates, never HTTP refresh times. Keep all metrics on one chain.
+ return choices.sort((a,b)=>{
+  const recency=optionObservationDay(b.chain,b.p).localeCompare(optionObservationDay(a.chain,a.p));
+  return recency||optionMapQuality(b.p)-optionMapQuality(a.p)||
+   Number(!!b.p.referencePriceObservedAt)-Number(!!a.p.referencePriceObservedAt);
+ })[0].chain;
+}
+function optionSourceView(raw){
+ const m=optionSourceCatalog(raw);
+ const source=window.__optSources?.[m.ticker];
+ const alternative=source?(m.alternativeChains||[]).find(x=>x.source===source):optionAutoChain(m);
+ return alternative&&alternative!==m?{...m,...alternative,stats:m.stats,alternativeChains:m.alternativeChains,
+  quoteObservedAt:alternative.quoteObservedAt||null,retainedChain:!!alternative.retainedChain}:m;
+}
+function optionExpiryChoices(m){
+ if(window.__optSources?.[m.ticker])return optionsUsableProfiles(m);
+ const raw=optionMarkets(macroDatabase.__options||{}).find(item=>item.ticker===m.ticker);
+ if(!raw)return optionsUsableProfiles(m);
+ const catalog=optionSourceCatalog(raw);
+ const choices=new Map();
+ for(const chain of [catalog,...(catalog.alternativeChains||[])]){
+  if(chain.retainedChain||(chain.ticker&&chain.ticker!==m.ticker))continue;
+  for(const p of optionsUsableProfiles(chain)){
+   const key=optionProfileKey(p),day=optionObservationDay(chain,p),old=choices.get(key);
+   if(!old||day>old.day||(day===old.day&&optionMapQuality(p)>optionMapQuality(old.p)))choices.set(key,{day,p});
+  }
+ }
+ return choices.size?[...choices.values()].map(item=>item.p).sort((a,b)=>a.expiration.localeCompare(b.expiration)):optionsUsableProfiles(m);
+}
+function optionSourceSelector(raw,m){
+ raw=optionSourceCatalog(raw);
+ const choices=[raw,...(raw.alternativeChains||[])];
+ if(choices.length<2)return '';
+ const manual=window.__optSources?.[m.ticker];
+ return '<label class="block text-xs mt-3">Cadena · proveedor <select aria-label="Proveedor de cadena" class="max-w-full" onchange="(window.__optSources??={})[window.__optTicker]=this.value;renderContent()">'+
+  '<option value="" '+(!manual?'selected':'')+'>Automático · '+esc(m.source)+'</option>'+
+  choices.map(choice=>'<option value="'+esc(choice.source)+'" '+(manual===choice.source?'selected':'')+'>'+esc(choice.source)+(choice.retainedChain?' · histórica':'')+'</option>').join('')+'</select></label>';
+}
+function optionOtherFlips(raw,m,p){
+ if(!raw?.ticker||Number.isFinite(p?.gammaFlip))return '';
+ const menu=optionSourceCatalog(raw);
+ const candidates=[menu,...(menu.alternativeChains||[])].flatMap(chain=>{
+  if(chain.ticker&&chain.ticker!==m.ticker)return [];
+  return optionsAllProfiles(chain).filter(row=>Number.isFinite(row.gammaFlip)&&row.gammaFlip>0
+   && row.expiration>=new Date().toISOString().slice(0,10)
+   && (!row.expirationAt||Date.parse(row.expirationAt)>Date.now()))
+   .map(row=>({row,chain,day:optionObservationDay(chain,row)}));
+ }).sort((a,b)=>Number(optionProfileKey(b.row)===optionProfileKey(p||{}))-Number(optionProfileKey(a.row)===optionProfileKey(p||{}))||
+    b.day.localeCompare(a.day)||a.row.expiration.localeCompare(b.row.expiration));
+ if(!candidates.length)return '';
+ return '<div class="metric p-3" data-other-flips><strong class="text-sm">Gamma Flip en otras capturas o vencimientos</strong>'+
+  '<div class="flex flex-wrap gap-2 mt-2">'+candidates.slice(0,4).map(({row,chain,day})=>
+   '<button type="button" class="mini-pill" data-expiry="'+esc(optionProfileKey(row))+'" data-source="'+esc(chain.source||'')+
+   '" onclick="(window.__optSources??={})[window.__optTicker]=this.dataset.source;window.__optExpiration=this.dataset.expiry;window.__optTenor=\'all\';renderContent()">'+
+    esc(row.contractCode||m.ticker)+' · '+esc(row.expiration)+' · '+fmtNum(row.gammaFlip,2)+' · '+esc(chain.source)+' · observado '+esc(day)+' ↗</button>').join('')+'</div></div>';
+}
+function optionAlternateMetrics(raw,m,p){
+ if(!p?.contractCode||!p.expiration)return '';
+ const labels={gammaNet:'GEX neto',gammaFlip:'Gamma Flip',ivAtm:'IV ATM',maxPain:'Max Pain',callWallOi:'Call Wall · OI',putWallOi:'Put Wall · OI',totalOpenInterest:'OI',totalVolume:'Volumen'};
+ raw=optionSourceCatalog(raw);
+ const others=[raw,...(raw.alternativeChains||[])].filter(x=>x.source!==m.source);
+ const lines=others.flatMap(source=>(source.profiles||[]).filter(q=>q.expiration===p.expiration&&q.contractCode===p.contractCode).flatMap(q=>
+  Object.entries(labels).filter(([k])=>p[k]==null&&Number.isFinite(q[k])).map(([k,label])=>'<tr><th scope="row" class="text-left pr-3">'+esc(label)+'</th><td class="pr-3">'+(k==='gammaNet'?fmtCompactMoney(q[k]):fmtNum(q[k],2))+(k==='ivAtm'?'%':'')+'</td><td>'+esc(source.source)+(source.retainedChain?' · histórica':'')+' · '+esc(q.observedAt||source.asOf||'sin hora de observación')+'</td></tr>')
+ ));
+ return lines.length?'<div class="metric rounded-xl p-4 mt-3"><b>Mismo contrato y vencimiento · otras fuentes</b><div class="overflow-auto"><table class="text-xs mt-2"><tbody>'+lines.join('')+'</tbody></table></div><p class="text-xs mt-2">Cada lectura conserva su propio snapshot. Selecciona la fuente para ver sus gráficos y supuestos.</p></div>':'';
+}
+function optionAggregateCard(m){
+ const a=m.aggregateExposure;
+ if(!a)return '';
+ const metrics=[['netGex','GEX neto',value=>fmtCompactMoney(value)],['gexFlipPrice','Gamma Flip',fmtNum],['callWall','Call Wall',fmtNum],['putWall','Put Wall',fmtNum]]
+  .filter(([key])=>Number.isFinite(a[key])).map(([key,label,format])=>'<div><dt>'+label+'</dt><dd class="font-bold">'+format(a[key],2)+'</dd></div>').join('');
+ const age=(Date.now()-Date.parse(a.observedAt))/86400000;
+ return '<div class="metric rounded-xl p-4"><div class="flex flex-wrap justify-between gap-2"><b>SPX · exposición agregada</b><span class="mini-pill">'+(a.retained||age>4?'Histórica':'Modelo de proveedor')+'</span></div><dl class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs mt-3">'+metrics+'</dl><p class="text-xs mt-2">'+esc(a.observedAt)+' · <a class="underline" href="https://squawkflow.com/docs/endpoints" target="_blank" rel="noopener noreferrer">SquawkFlow</a> · universo de vencimientos sin desglose confirmado.</p></div>';
 }
 function optionsAllProfiles(m){
  const today=new Date().toISOString().slice(0,10);
@@ -1292,15 +1422,26 @@ function optionTenorBand(expiration){
  const days=Math.ceil((Date.parse(String(expiration)+'T00:00:00Z')-Date.parse(new Date().toISOString().slice(0,10)+'T00:00:00Z'))/86400000);
  return !Number.isFinite(days)?'plazo N/D':days===0?'0DTE':days<=7?'1–7 días':days<=30?'8–30 días':days<=60?'31–60 días':days<=90?'61–90 días':'>90 días';
 }
+function optionMapQuality(profile){
+ if(!profile)return 0;
+ const flip=(Number.isFinite(profile.gammaFlip)&&profile.gammaFlip>0)||String(profile.gammaFlipStatus||'').startsWith('No sign change');
+ return Number(!!profile.expectedRanges)+Number(Number.isFinite(profile.gammaNet))+Number(flip);
+}
+function optionObservationDay(m,profile){
+ return String(profile?.referencePriceObservedAt||profile?.valuationAt||profile?.observedAt||m.quoteObservedAt||m.asOf||'').slice(0,10);
+}
 function optionsSelectedProfile(m){
  const rows=optionsUsableProfiles(m);if(!rows.length)return null;
  const byDate=[...rows].sort((a,b)=>String(a.expiration).localeCompare(String(b.expiration)));
  const explicit=rows.find(q=>optionProfileKey(q)===String(window.__optExpiration||''));
  if(explicit)return explicit;
- // Prefer the best-supported returned sample; a tiny chain with one computed
- // metric must not displace a materially broader expiry. This is not a trade signal.
+ // Prefer a supported range and gamma reading by default. Keep the requested
+ // tenor and honor explicit selections even when a metric is unavailable.
  const populated=byDate.filter(q=>Number(q.totalOpenInterest)>0);
- const ranked=[...populated].sort((a,b)=>Number(b.totalOpenInterest)-Number(a.totalOpenInterest));
+ const ranked=[...populated].sort((a,b)=>{
+  const quality=profile=>optionMapQuality(profile)>=2?optionMapQuality(profile):0;
+  return quality(b)-quality(a)||Number(b.totalOpenInterest)-Number(a.totalOpenInterest);
+ });
  return ranked[0]||byDate[0];
 }
 function optionSnapshotNotice(m){
@@ -1336,7 +1477,12 @@ function optionAvailabilityNotice(m){
  const filtered=optionsAllProfiles(m).length&&!optionsUsableProfiles(m).length?'<p class="text-sm text-amber-200">No hay vencimientos en este filtro. Selecciona Todos para ver las demás fechas.</p>':'';
  const unavailable=!optionsAllProfiles(m).length?'<p class="text-sm text-amber-200">'+(expired?'No quedan vencimientos vigentes en la última cadena guardada. Puedes consultar el histórico.':'No se ha recuperado una cadena por vencimiento para este activo. La cotización no sustituye los datos de opciones.')+'</p>':'';
  const p=optionsSelectedProfile(m);
- const quality=(p?.chainQuality?'<p class="text-xs text-gray-400 mt-2">Muestra recibida: '+p.chainQuality.receivedContracts+' contratos · '+p.chainQuality.validBidAskContracts+' con bid/ask válido · '+p.chainQuality.validProviderIvContracts+' con IV de proveedor · '+(p.chainQuality.modeledMidpointIvContracts||0)+' IV modelada · '+p.chainQuality.missingOiContracts+' sin OI informado. Cobertura del mercado sin verificar.</p>':'')+(p?.oiStatus?'<p class="text-xs text-amber-300 mt-2">'+esc(p.oiStatus)+'</p>':'')+
+ const q=p?.chainQuality;
+ const coverage=q?[[q.receivedContracts,'contratos recibidos'],[q.distinctStrikes,'strikes'],
+  [q.validBidAskContracts,'bid/ask válidos'],[q.validProviderIvContracts,'con IV de proveedor'],
+  [q.modeledMidpointIvContracts,'con IV calculada'],[q.missingOiContracts,'sin OI'],
+  [q.settlementContracts,'con liquidación']].filter(([v])=>Number.isFinite(v)).map(([v,label])=>v+' '+label).join(' · '):'';
+ const quality=(coverage?'<p class="text-xs text-gray-400 mt-2">'+esc(coverage)+(q.unknownMarketCoverage?' · cobertura de mercado sin verificar':'')+'</p>':'')+(p?.oiStatus?'<p class="text-xs text-amber-300 mt-2">'+esc(p.oiStatus)+'</p>':'')+
   (p?.strikeMapTotalStrikes?'<p class="text-xs text-gray-400 mt-2">Gráfico: '+(p.strikeMap||[]).length+' de '+p.strikeMapTotalStrikes+' strikes recibidos · '+fmtNum(p.strikeMapOiCoveragePct,1)+'% del OI devuelto por la fuente. La cadena puede ser parcial: Max Pain y muros describen solo esa muestra.</p>':'')+
   (p?.gammaFlip==null?'<p class="text-xs text-amber-300 mt-2">Cobertura de IV ponderada por OI: '+(p?.gammaFlipCoveragePct==null?'—':fmtNum(p.gammaFlipCoveragePct,1)+'%')+' · Gamma Flip de '+esc(p?.expiration||'este vencimiento')+': '+esc(p?.gammaFlipStatus||'sin IV y OI suficientes para un modelo verificable')+'. Puedes seleccionar otra expiración del mismo activo.</p>':'');
  return '<div id="options-availability" class="metric rounded-xl p-4">'+filtered+unavailable+(m.retainedChain?'<p class="text-sm text-amber-200">La fuente no entregó una cadena nueva. Se conserva la anterior con su precio y fecha originales.</p>':'')+(all.length?optionSnapshotNotice(m):'')+quality+historicalGammaNote(m,p)+control+warning+'</div>';
@@ -1347,19 +1493,56 @@ function optionRecoveryArchive(m){
  const rows=[...(old?.profiles||[]).map(p=>({...p,asOf:old?.asOf,source:old?.source})),...(m.lastValidProfiles||[])].map(p=>'<tr><td class="p-2">'+esc(p.expiration||'sin vencimiento')+'<div class="text-xs text-gray-400">'+esc(p.contractCode||'')+' · '+esc(p.asOf||'sin fecha')+' · '+esc(p.source||'')+'</div></td><td class="p-2">'+cell(p.totalOpenInterest)+'</td><td class="p-2">'+cell(p.ivAtm)+'</td><td class="p-2">'+cell(p.maxPain)+'</td><td class="p-2">'+cell(m.ticker==='VIX'?null:p.gammaFlip)+'</td><td class="p-2">'+fmtCompactMoney(p.gammaNet)+'</td><td class="p-2">'+cell(p.callWallOi??p.callWall)+'</td><td class="p-2">'+cell(p.putWallOi??p.putWall)+'</td></tr>').join('');
  return '<details id="options-recovery-archive" class="metric rounded-xl p-4"><summary class="cursor-pointer text-sm">Consultar datos anteriores a la pérdida · '+esc(old?.asOf||'capturas fechadas')+'</summary><p class="text-xs text-amber-300 mt-3">HISTÓRICO · '+esc(old?.source||'')+'. Valores guardados antes del fallo, con la metodología de aquella captura. No son niveles actuales; pueden incluir contratos caducados.</p><div class="overflow-x-auto"><table class="text-xs w-full mt-3"><thead><tr><th>Vencimiento</th><th>OI contratos</th><th>IV %</th><th>Max Pain</th><th>Gamma Flip</th><th>GEX neto</th><th>Call Wall</th><th>Put Wall</th></tr></thead><tbody>'+rows+'</tbody></table></div></details>';
 }
+function optionHistoryRows(m,p){
+ if(!p?.expiration)return [];
+ const archive=m.dailySnapshots||macroDatabase.__options?.dailySnapshots||{};
+ const key=m.ticker+':'+p.expiration+(p.contractCode?':'+p.contractCode:'');
+ const source=p.source||m.source;
+ return (archive[key+'@'+source]||archive[key]||[]).filter(r=>r?.date&&r.expiration===p.expiration&&(!r.source||r.source===source));
+}
 function optionSnapshotHistory(m,p){
  if(!p?.expiration)return '';
- const archive=macroDatabase.__options?.dailySnapshots||{};
- const key=m.ticker+':'+p.expiration+(p.contractCode?':'+p.contractCode:'');
- const rows=(archive[key]||[]).filter(r=>r?.date&&r.expiration===p.expiration&&(!r.source||r.source===(p.source||m.source))).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+ const rows=optionHistoryRows(m,p).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
  const count=window.__optHistoryCount===21?21:5;
  const fmt=v=>v==null?'—':fmtNum(v,2);
  const html=rows.slice(0,count).map(r=>'<tr><td class="p-2">'+esc(r.date)+'</td><td class="p-2">'+fmt(r.callOi)+'</td><td class="p-2">'+fmt(r.putOi)+'</td><td class="p-2">'+fmtCompactMoney(r.gammaNet)+'</td><td class="p-2">'+fmt(r.gammaFlip)+'</td><td class="p-2">'+fmt(r.callWallOi)+'</td><td class="p-2">'+fmt(r.putWallOi)+'</td></tr>').join('');
  return '<details class="metric rounded-xl p-4 mt-3"><summary>Histórico de capturas · '+esc(p.expiration)+' · '+esc(p.contractCode||m.ticker)+'</summary><div class="mt-2 flex gap-2"><label>Ventana <select aria-label="Ventana histórico opciones" onchange="window.__optHistoryCount=Number(this.value);renderContent()"><option value="5" '+(count===5?'selected':'')+'>5 capturas</option><option value="21" '+(count===21?'selected':'')+'>21 capturas</option></select></label></div><p class="text-xs text-gray-400 mt-2">'+Math.min(count,rows.length)+' registros reales del mismo vencimiento y proveedor. Fechas de captura u observación indicadas en el archivo; no se rellenan sesiones ausentes ni se equiparan al cierre.</p><div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr><th>Fecha</th><th>Call OI</th><th>Put OI</th><th>GEX</th><th>Flip</th><th>Call Wall OI</th><th>Put Wall OI</th></tr></thead><tbody>'+html+'</tbody></table></div></details>';
 }
+function optionWorkspaceView(){
+ const views=['map','exposure','volatility','data'];
+ return views.includes(window.__optionView)?window.__optionView:'map';
+}
+function optionWorkspaceTabs(){
+ return '<nav class="option-workspace-tabs" aria-label="Vistas de opciones">'+
+  [['map','Mapa operativo'],['exposure','Exposición'],['volatility','Volatilidad'],['data','Datos y calidad']].map(([key,title])=>
+   '<button type="button" aria-pressed="'+(optionWorkspaceView()===key)+'" onclick="window.__optionView=\''+key+'\';renderContent();document.querySelector(\'.option-workspace-tabs [aria-pressed=true]\')?.focus()">'+title+'</button>').join('')+'</nav>';
+}
+function optionExpiryTable(raw,m){
+ const candidates=[m,...[raw,...(raw.alternativeChains||[]),window.__privateOptionChains?.[raw.ticker]]
+  .filter(q=>q?.source&&q.source!==m.source&&q.profiles?.length)];
+ const fmt=(p,key)=>Number.isFinite(p[key])?fmtNum(p[key],2):'—';
+ const rows=candidates.flatMap(chain=>[...chain.profiles||[]].sort((a,b)=>a.expiration.localeCompare(b.expiration)).map(p=>{
+  const q=p.chainQuality||{}, snapshot=p.referencePriceObservedAt||p.valuationAt||p.observedAt||chain.asOf||'—';
+  const flip=Number.isFinite(p.gammaFlip)?fmt(p,'gammaFlip'):String(p.gammaFlipStatus||'').startsWith('No sign change')?'Sin cruce':'—';
+  const show='<button type="button" class="source-link" data-expiry="'+esc(optionProfileKey(p))+'" data-source="'+esc(chain.source||'')+
+   '" onclick="(window.__optSources??={})[window.__optTicker]=this.dataset.source;window.__optExpiration=this.dataset.expiry;window.__optTenor=\'all\';window.__optShowExpired=true;window.__optionView=\'map\';renderContent()">'+esc(p.expiration)+'</button>';
+  return '<tr><th scope="row">'+show+'<br>'+esc(p.contractCode||chain.ticker)+'</th>'+
+   '<td>'+esc(p.source||chain.source)+'<br>'+esc(snapshot)+'</td>'+
+   '<td>'+fmtCompactMoney(p.gammaNet)+(p.gammaNet==null&&p.partialGamma?'<br>Parcial '+fmtCompactMoney(p.partialGamma.gammaNet):'')+'</td>'+
+   '<td title="'+esc(p.gammaFlipStatus||p.partialGamma?.reason||'La fuente no proporcionó un cruce verificable')+'">'+flip+'</td>'+
+   '<td>'+fmt(p,'callWallOi')+' / '+fmt(p,'putWallOi')+'<br>Γ '+fmt(p,'callWall')+' / '+fmt(p,'putWall')+'</td>'+
+   '<td>'+fmt(p,'maxPain')+'</td><td>'+fmt(p,'ivAtm')+'<br>'+esc(p.ivAtmMethod||'')+'</td>'+
+   '<td>'+fmt(p,'callOi')+' / '+fmt(p,'putOi')+'<br>P/C '+fmt(p,'putCallOi')+'</td>'+
+   '<td>'+fmt(p,'callVolume')+' / '+fmt(p,'putVolume')+'<br>P/C '+fmt(p,'putCallVolume')+'</td>'+
+   '<td>'+esc(q.receivedContracts??p.chainCount??'—')+' contratos · '+esc(q.distinctStrikes??p.strikeMapTotalStrikes??'—')+' strikes<br>OI con gamma '+fmt(p,'gammaOiCoveragePct')+' %'+(q.partialPage?' · paginación parcial':'')+'</td></tr>';
+ }));
+ return '<div class="metric p-4"><h3 class="font-bold mb-3">Vencimientos y cobertura</h3><div class="overflow-x-auto"><table class="option-expiry-table w-full"><thead><tr>'+
+  ['Vencimiento','Fuente / fecha','GEX neto','Flip','Walls call / put','Max Pain','IV ATM %','OI call / put','Volumen call / put','Cobertura'].map(t=>'<th scope="col">'+t+'</th>').join('')+
+  '</tr></thead><tbody>'+rows.join('')+'</tbody></table></div></div>';
+}
 function renderOptionsSection(){
  const o=macroDatabase.__options||{updated:'—',markets:[],catalog:[],flow:[]};
- const markets=o.markets||[], catalog=optionsDisplayCatalog(o), families=[...new Set(catalog.map(x=>x.family).filter(Boolean))];
+ const markets=optionMarkets(o), catalog=optionsDisplayCatalog(o), families=[...new Set(catalog.map(x=>x.family).filter(Boolean))];
  const wanted=String(window.__optTicker||'SPX').toUpperCase();
  const explicitCrypto=(wanted==='BTC'||wanted==='ETH');
  const current=markets.find(m=>String(m.ticker||m.instrumentCode||'').toUpperCase()===wanted)
@@ -1369,7 +1552,8 @@ function renderOptionsSection(){
  window.__optTicker=selected;
  const known=markets.find(x=>String(x.ticker||x.instrumentCode||'').toUpperCase()===String(selected).toUpperCase());
  const catalogItem=catalog.find(x=>String(x.code||'').toUpperCase()===String(selected).toUpperCase());
- const m=known||{ticker:selected,instrumentCode:selected,name:catalogItem?.label||selected,family:catalogItem?.family||'Referencia',referenceOnly:true,profiles:[],dataStatus:'REFERENCIA · SIN CADENA COMPLETA',method:'Se conserva el activo seleccionado. Solo se muestran métricas cuando existen datos públicos verificables.'};
+ const raw=known||{ticker:selected,instrumentCode:selected,name:catalogItem?.label||selected,family:catalogItem?.family||'Referencia',referenceOnly:true,profiles:[],dataStatus:'REFERENCIA · SIN CADENA COMPLETA',method:'Se conserva el activo seleccionado. Solo se muestran métricas cuando existen datos públicos verificables.'};
+ const m=optionSourceView(raw);
  const p=optionsSelectedProfile(m)||{};
  const chainProxy=m.chainProxy||catalogItem?.chainProxy||'';
  const requestedFamily=String(window.__optFamily||'');
@@ -1377,22 +1561,23 @@ function renderOptionsSection(){
  const familyItems=catalog.filter(x=>x.family===family); const allItems=catalog.slice();
  const familySelect='<option value="__ALL__" '+(family==='__ALL__'?'selected':'')+'>TODOS LOS ACTIVOS</option>'+families.map(f=>'<option value="'+esc(f)+'" '+(f===family?'selected':'')+'>'+esc(f)+'</option>').join('');
  const instItems=family==='__ALL__'?allItems:familyItems; const instSelect=instItems.map(x=>'<option value="'+esc(x.code)+'" '+(x.code===selected?'selected':'')+'>'+esc(x.code)+' · '+esc(x.label)+'</option>').join('');
- const lvl=v=>{if(v===null||v===undefined||v==='')return '—';const n=Number(v);return Number.isFinite(n)?fmtNum(n,2):'—';};
- const validGammaFlip=v=>{const n=Number(v);return Number.isFinite(n)&&n>0?n:null;};
- const metric=(label,value,sub='')=>'<div class="metric p-3"><span class="text-[9px] text-gray-500">'+label+'</span><b class="block text-lg mt-1">'+value+'</b>'+(sub?'<span class="text-[9px] text-gray-600">'+sub+'</span>':'')+'</div>';
- const rows=(p.topGexStrikes||[]).slice(0,14),maxG=Math.max(...rows.map(x=>Math.abs(Number(x.gex)||0)),1),maxOI=Math.max(...rows.map(x=>Number(x.oi)||0),1);
- const gexBars=rows.map(x=>{const g=Number(x.gex)||0,w=Math.max(3,Math.round(Math.abs(g)/maxG*100));return '<div class="grid grid-cols-[55px_1fr_80px] gap-2 items-center text-[10px]"><span class="text-right text-gray-400">'+fmtNum(x.strike,0)+'</span><div class="h-3 bg-gray-900 rounded overflow-hidden"><div class="'+(g>=0?'bg-emerald-400':'bg-red-400')+' h-full rounded" style="width:'+w+'%"></div></div><span class="text-right '+(g>=0?'text-emerald-300':'text-red-300')+'">'+fmtCompactMoney(g)+'</span></div>';}).join('');
- const oiBars=rows.map(x=>'<div class="grid grid-cols-[55px_1fr_70px] gap-2 items-center text-[10px]"><span class="text-right text-gray-400">'+fmtNum(x.strike,0)+'</span><div class="h-2 bg-gray-900 rounded overflow-hidden"><div class="bg-blue-400/80 h-full rounded" style="width:'+Math.max(2,Math.round((Number(x.oi)||0)/maxOI*100))+'%"></div></div><span class="text-right text-gray-400">'+fmtNum(x.oi,0)+'</span></div>').join('');
  const hasChain=optionsUsableProfiles(m).length>0&&!m.referenceOnly;
  const stats=m.stats||{};
  const statsHtml=(stats.ivRank!=null||stats.ivPercentile!=null||stats.putCallVol!=null||stats.putCallOi!=null)?'<div class="metric rounded-xl p-4"><b class="text-sm text-white">VOLATILIDAD · BARCHART</b><div class="grid grid-cols-2 md:grid-cols-4 gap-3 mt-3 text-xs">'+(stats.ivRank!=null?'<div>IV Rank<b class="block">'+fmtNum(stats.ivRank,1)+'</b></div>':'')+(stats.ivPercentile!=null?'<div>IV Percentile<b class="block">'+fmtNum(stats.ivPercentile,1)+'</b></div>':'')+(stats.putCallVol!=null?'<div>Put/Call Vol<b class="block">'+fmtNum(stats.putCallVol,2)+'</b></div>':'')+(stats.putCallOi!=null?'<div>Put/Call OI<b class="block">'+fmtNum(stats.putCallOi,2)+'</b></div>':'')+'</div><div class="text-[9px] text-gray-600 mt-3">Último snapshot público disponible; no se presenta como intradía en tiempo real.</div></div>':'';
- const profilesHtml=hasChain?optionsUsableProfiles(m).map((q,i)=>'<div class="metric rounded-xl p-4"><div class="flex justify-between"><div><div class="text-[9px] text-gray-500 uppercase">'+esc(q.bucket||('VENCIMIENTO '+(i+1)))+' · '+esc(q.expiration||'—')+'</div><div class="text-[10px] text-gray-600">'+fmtNum(q.daysToExpiry,1)+' días · '+esc(q.source||m.source||'PUBLIC')+'</div></div><span class="mini-pill">'+(q.dataStatus||'DELAYED')+'</span></div><div class="grid grid-cols-2 lg:grid-cols-5 gap-3 mt-3 text-xs"><div>Max Pain<b class="block">'+lvl(q.maxPain)+'</b></div><div>Gamma Flip<b class="block">'+lvl(validGammaFlip(q.gammaFlip??q.zeroGamma))+'</b></div><div>Call Wall · OI<b class="block">'+lvl(q.callWallOi??q.callWall)+'</b></div><div>Put Wall · OI<b class="block">'+lvl(q.putWallOi??q.putWall)+'</b></div><div>GEX net<b class="block">'+fmtCompactMoney(q.gammaNet)+'</b></div><div>Call / Put OI<b class="block">'+fmtNum(q.callOi,0)+' / '+fmtNum(q.putOi,0)+'</b></div><div>Call / Put Vol<b class="block">'+fmtNum(q.callVolume,0)+' / '+fmtNum(q.putVolume,0)+'</b></div><div>ATM Δ / Γ / Vega<b class="block">'+fmtNum(q.atmDelta,3)+' / '+fmtNum(q.atmGamma,5)+' / '+fmtNum(q.atmVega,2)+'</b></div>'+(q.ivAtm!=null?'<div>ATM IV<b class="block">'+fmtNum(q.ivAtm,2)+'%</b></div>':'')+(q.expectedMove!=null?'<div>Expected Move<b class="block">±'+fmtNum(q.expectedMove,2)+' ('+fmtNum(q.expectedMovePct,1)+'%)</b></div>':'')+(q.riskReversal25d!=null?'<div>25Δ Skew<b class="block">'+fmtNum(q.riskReversal25d,2)+' vol pts</b></div>':'')+(q.oiCoveragePct!=null?'<div>OI disponible<b class="block">'+fmtNum(q.oiCoveragePct,0)+'%</b></div>':'')+(q.ivCoveragePct!=null?'<div>IV disponible<b class="block">'+fmtNum(q.ivCoveragePct,0)+'%</b></div>':'')+(q.gammaCoveragePct!=null?'<div>Gamma calculable<b class="block">'+fmtNum(q.gammaCoveragePct,0)+'%</b></div>':'')+'</div></div>').join(''):'<div class="metric rounded-xl p-4"><b class="text-sm text-white">CADENA DE OPCIONES</b><p class="text-xs text-gray-400 mt-2">'+esc(m.method||'No hay cadena pública completa disponible para este instrumento en este momento.')+'</p><p class="text-[10px] text-gray-600 mt-2">Último dato: '+esc(m.asOf||o.updated||'—')+'</p>'+(chainProxy?'<div class="mt-3 rounded-lg border border-blue-900/70 bg-blue-950/20 p-3"><b class="text-xs text-blue-100">Alternativa verificable: cadena de '+esc(chainProxy)+'</b><p class="text-[10px] text-gray-400 mt-1">Es un ETF/vehículo relacionado, no opciones del futuro. No se mezclan OI, strikes ni GEX entre ambos.</p><button onclick="window.__optTicker=\''+esc(chainProxy)+'\';renderContent()" class="mt-2 text-[10px] rounded bg-blue-500/20 border border-blue-400/40 text-blue-200 px-2 py-1">Abrir cadena '+esc(chainProxy)+'</button></div>':'')+'</div>';
+ const dataView=optionWorkspaceView()==='data';
+ const profilesHtml=hasChain?(dataView?optionExpiryTable(raw,m):''):'<div class="metric rounded-xl p-4"><b class="text-sm">Cadena de '+esc(selected)+'</b><p class="text-xs mt-2">'+esc(m.method||'Sin cadena disponible en esta captura.')+'</p>'+(chainProxy?'<p class="text-xs mt-2">Vehículo relacionado: '+esc(chainProxy)+' · consultar su cadena por separado.</p>':'')+'</div>';
  const flow=(o.flow||[]).filter(x=>x&&(!selected||x.symbol===selected)).slice(0,12);
  const flowHtml=flow.length?'<div class="metric rounded-xl p-4"><div class="flex items-center justify-between"><b class="text-sm text-white">OPTIONS FLOW · ACTIVIDAD DESTACADA</b><span class="mini-pill">Cboe delayed</span></div><div class="overflow-x-auto mt-3"><table class="w-full min-w-[720px] text-xs"><thead><tr class="text-[9px] text-gray-500 uppercase border-b border-gray-800"><th class="text-left py-2">Tipo</th><th class="text-right">Strike</th><th class="text-right">Expiry</th><th class="text-right">Premium</th><th class="text-right">Vol</th><th class="text-right">OI</th><th class="text-right">Delta</th><th class="text-left pl-3">Lectura</th></tr></thead><tbody>'+flow.map(x=>'<tr class="border-b border-gray-900/70"><td class="py-2">'+esc((x.type||'').toUpperCase())+' · '+esc(x.side||'—')+'</td><td class="text-right">'+fmtNum(x.strike,2)+'</td><td class="text-right">'+esc(x.expiry||'—')+'</td><td class="text-right">'+fmtCompactMoney(x.premium)+'</td><td class="text-right">'+fmtNum(x.volume,0)+'</td><td class="text-right">'+fmtNum(x.openInterest,0)+'</td><td class="text-right">'+fmtNum(x.delta,3)+'</td><td class="pl-3">'+esc(x.flowType||'activity')+'</td></tr>').join('')+'</tbody></table></div><p class="text-[9px] text-gray-600 mt-2">El sentido buy/sell y el sentimiento son inferidos por la fuente; no equivalen a intención confirmada del operador.</p></div>':'';
  const refs=familyItems.map(x=>'<button onclick="window.__optTicker=\''+esc(x.code)+'\';renderContent()" class="text-left rounded-lg border '+(x.code===selected?'border-blue-400/70 bg-blue-400/10':'border-gray-800 bg-gray-950/40')+' p-3"><b class="text-xs text-white">'+esc(x.code)+'</b><span class="block text-[9px] text-gray-500 mt-1">'+esc(x.kind==='future'?'Futuro':x.kind==='index'?'Índice':x.kind==='etf'?'ETF':x.kind==='option_index'?'Opciones índice':'Referencia')+'</span></button>').join('');
  const quickCrypto=['IBIT','BTC','ETH'].map(code=>{const q=catalog.find(z=>z.code===code);return q?'<button onclick="window.__optTicker=\''+code+'\';window.__optFamily=\''+esc(q.family)+'\';renderContent()" class="rounded-lg border px-3 py-2 text-left '+(selected===code?'border-blue-400 bg-blue-400/15':'border-gray-700 bg-gray-950/40')+'"><b class="text-xs text-white">'+code+'</b><span class="block text-[9px] text-gray-400">'+esc(q.label)+(code==='IBIT'?' · ETF referencia':' · opciones nativas')+'</span></button>':'';}).join('');
  const btcLayers=(selected==='BTC'||selected==='ETH')&&m.cryptoPerspective?'<div class="grid grid-cols-1 lg:grid-cols-3 gap-4"><div class="metric rounded-xl p-4"><div class="text-[10px] uppercase text-gray-500">'+esc(selected)+' · CME</div><b class="text-sm text-white block mt-1">Capa institucional de futuros</b><p class="text-xs text-gray-500 mt-2">'+esc(m.layers?.cme?.status||'Último dato público disponible si CME devuelve cadena.')+'</p></div><div class="metric rounded-xl p-4"><div class="text-[10px] uppercase text-gray-500">'+esc(selected)+' · SPOT ETF</div><b class="text-sm text-white block mt-1">Flujo agregado · todos los emisores</b><p class="text-xs text-gray-500 mt-2">'+(m.layers?.spotEtfFlows?('1D '+fmtNum(m.layers.spotEtfFlows.netFlow1d,1)+' M$ · 5D '+fmtNum(m.layers.spotEtfFlows.netFlow5d,1)+' M$ · 21D '+fmtNum(m.layers.spotEtfFlows.netFlow21d,1)+' M$ · fecha '+esc(m.layers.spotEtfFlows.asOf||'—')):'Último flujo disponible no recuperado')+'</p><p class="text-[9px] text-gray-600 mt-2">Fuente: Farside · suma de la columna Total de los emisores publicados.</p></div><div class="metric rounded-xl p-4"><div class="text-[10px] uppercase text-gray-500">'+esc(selected)+' · DERIBIT</div><b class="text-sm text-white block mt-1">Cadena cripto nativa</b><p class="text-xs text-gray-500 mt-2">OI, IV y Greeks de opciones nativas. CME y ETF permanecen separados.</p></div></div>':'';
- return '<section id="sec-options" class="space-y-4"><div class="glass rounded-2xl p-5"><div class="text-[10px] uppercase tracking-wider text-gray-500">DERIVATIVES DESK · MULTI-SOURCE / DELAYED</div><h2 class="text-xl font-black text-white mt-1">OPTIONS · STRUCTURE + FLOW</h2><p class="text-sm text-gray-400 mt-1">Índices y ETF separados; cada cadena conserva sus strikes y multiplicador. Los cálculos derivados llevan etiqueta; los datos tienen fecha.</p><div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-4"><select onchange="window.__optFamily=this.value;const x=optionsDisplayCatalog(macroDatabase.__options||{}).find(z=>z.family===this.value);if(this.value.indexOf(String.fromCharCode(95))!==0)window.__optTicker=x?.code||window.__optTicker;renderContent()" class="bg-gray-900 border border-gray-700 text-white rounded-lg px-3 py-2">'+familySelect+'</select><select onchange="window.__optTicker=this.value;renderContent()" class="bg-gray-900 border border-gray-700 text-white rounded-lg px-3 py-2">'+instSelect+'</select></div><div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 mt-4">'+metric('SPOT / ÚLTIMO',lvl(m.spot),m.asOf||'—')+metric('MAX PAIN',lvl(p.maxPain))+metric('GAMMA FLIP',lvl(validGammaFlip(p.gammaFlip??p.zeroGamma)))+metric('GEX NET · MODELADO',fmtCompactMoney(p.gammaNet))+metric('CALL WALL · OI',lvl(p.callWallOi??p.callWall))+metric('PUT WALL · OI',lvl(p.putWallOi??p.putWall))+'</div></div><div class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2">'+refs+'</div>'+(['BTC','ETH','IBIT'].includes(selected)?'<div class="metric rounded-xl p-3"><div class="text-[9px] uppercase tracking-wider text-gray-400 mb-2">ACCESO RÁPIDO · ETF Y CRIPTO</div><div class="grid grid-cols-1 sm:grid-cols-3 gap-2">'+quickCrypto+'</div></div>':'')+btcLayers+statsHtml+flowHtml+profilesHtml+(hasChain?'<div class="grid grid-cols-1 xl:grid-cols-[1.45fr_1fr] gap-4"><div class="metric rounded-xl p-5"><b class="text-sm text-white">GEX CLUSTERS · STRIKE</b><div class="space-y-2 mt-5">'+(gexBars||'<div class="text-xs text-gray-500">Sin clusters disponibles.</div>')+'</div></div><div class="metric rounded-xl p-5"><b class="text-sm text-white">OI CLUSTERS · STRIKE</b><div class="space-y-2 mt-4">'+(oiBars||'<div class="text-xs text-gray-500">Sin OI disponible.</div>')+'</div></div></div>':'')+'<div class="metric rounded-xl p-4"><b class="text-sm text-white">METODOLOGÍA</b><p class="text-xs text-gray-400 mt-2">Max Pain = cálculo sobre OI disponible. Gamma Flip / GEX / DEX = proxies modelados, no posicionamiento de dealer observado. Delta, Gamma y Vega se muestran cuando la cadena permite calcularlos. Theta/Rho no se elevan a métricas principales.</p><p class="text-[9px] text-gray-600 mt-2">Actualización del feed: '+esc(o.updated||'—')+' · Fuente múltiple · datos retrasados según mercado.</p></div></section>';
+ return '<section id="sec-options" class="space-y-4"><div class="glass rounded-2xl p-5"><h2 class="text-lg font-bold text-white">Instrumento y proveedor</h2><div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-4"><select onchange="window.__optFamily=this.value;const x=optionsDisplayCatalog(macroDatabase.__options||{}).find(z=>z.family===this.value);if(this.value.indexOf(String.fromCharCode(95))!==0)window.__optTicker=x?.code||window.__optTicker;renderContent()" class="bg-gray-900 border border-gray-700 text-white rounded-lg px-3 py-2">'+familySelect+'</select><select onchange="window.__optTicker=this.value;renderContent()" class="bg-gray-900 border border-gray-700 text-white rounded-lg px-3 py-2">' +instSelect+'</select></div>'+optionSourceSelector(raw,m)+'</div>'+optionWorkspaceTabs()+
+  '<div class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2">'+refs+'</div>'+
+  (['BTC','ETH','IBIT'].includes(selected)?'<div class="metric rounded-xl p-3"><div class="grid grid-cols-1 sm:grid-cols-3 gap-2">'+quickCrypto+'</div></div>':'')+
+  (dataView?btcLayers+optionAggregateCard(m)+optionAlternateMetrics(raw,m,p)+profilesHtml:profilesHtml)+
+  (optionWorkspaceView()==='exposure'?optionAggregateCard(m)+flowHtml:'')+
+  (optionWorkspaceView()==='volatility'?statsHtml:'')+
+  '<div class="metric rounded-xl p-4"><b class="text-sm text-white">METODOLOGÍA</b><p class="text-xs mt-2">Actualización del feed: '+esc(o.updated||'—')+'</p></div></section>';
 }
 /* OPTIONS 2.0 — interactive strike map + term structure, lazy-loaded. */
 const __renderOptionsLegacy = renderOptionsSection;
@@ -1416,10 +1601,20 @@ function __optionsInteractiveHtml(m,p){
  const status=String(p?.dataStatus||m?.dataStatus||(m?.referenceOnly?'REFERENCIA / SIN CADENA':'DATOS RETRASADOS'));
  const title=esc(m?.name||m?.ticker||m?.instrumentCode||'Activo seleccionado');
  const tenorSelect='<label class="text-[11px] text-gray-400">Plazo <select aria-label="Plazo opciones" onchange="window.__optTenor=this.value;window.__optExpiration=null;renderContent()" class="bg-slate-900 text-white border border-slate-700 rounded-lg px-2 py-2">'+[['all','Todos'],['0dte','0DTE'],['week','1–7 días'],['month','8–30 días'],['quarter','31–90 días']].map(([v,l])=>'<option value="'+v+'" '+((window.__optTenor||'all')===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label>';
- const expiries=optionsUsableProfiles(m);const selectedExp=p?optionProfileKey(p):'';
- const expirySelect=expiries.length?'<label class="text-[11px] text-gray-400">Vencimiento <select aria-label="Vencimiento opciones" onchange="window.__optExpiration=this.value;renderContent()" class="bg-slate-900 text-white border border-slate-700 rounded-lg px-2 py-2 ml-2">'+expiries.map(x=>'<option value="'+esc(optionProfileKey(x))+'" '+(optionProfileKey(x)===selectedExp?'selected':'')+'>'+esc(x.expiration)+' · '+esc(optionTenorBand(x.expiration))+' · '+esc(x.contractCode||'')+' · '+(x.gammaNet!=null?'GEX calculable':'GEX N/D')+'</option>').join('')+'</select></label>':'';
- const noChain='<div class="rounded-lg border border-amber-800/50 bg-amber-950/20 p-3 text-xs text-gray-300"><b class="text-amber-200">Cadena completa no disponible para '+title+'</b><p class="text-[10px] text-gray-400 mt-1">La selección se mantiene en este instrumento. Se muestran únicamente las referencias públicas y métricas que existan; no se sustituye por BTC ni se fabrican niveles por strike.</p></div>';
- return '<div class="metric rounded-xl p-5"><div class="flex flex-col lg:flex-row lg:items-center justify-between gap-2"><div><b class="text-sm text-white">POSITIONING MAP · GEX + OPEN INTEREST</b><p class="text-[10px] text-gray-400 mt-1">Activo: '+title+' · '+esc(status)+'</p><p class="text-[10px] text-gray-500 mt-1">GEX modelado; Open Interest por strike. Escalas separadas para evitar que una métrica oculte la otra.</p></div><div class="flex flex-col sm:flex-row gap-2 items-center">'+tenorSelect+expirySelect+'<span class="mini-pill">'+esc(p?.expiration||m?.asOf||m?.sourceDate||'Último snapshot')+'</span></div></div>'+'<div id="opt-price-levels" class="w-full min-h-[320px] mt-3"></div><div id="opt-gex-chart" class="w-full h-[475px] mt-3"></div><div class="mt-3"><label class="text-xs">Perfil por strike <select aria-label="Métrica por strike" onchange="window.__optStrikeMetric=this.value;renderContent()"><option value="oi" '+(window.__optStrikeMetric!=='volume'?'selected':'')+'>Open interest</option><option value="volume" '+(window.__optStrikeMetric==='volume'?'selected':'')+'>Volumen</option></select></label></div><div id="opt-oi-chart" class="w-full h-[360px] mt-3"></div><div class="metric rounded-xl p-4 mt-4"><div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2"><div><b class="text-sm text-white">VOLATILITY TERM STRUCTURE</b><p class="text-[10px] text-gray-400 mt-1">Volatilidad implícita ATM por vencimiento exacto. Cada punto corresponde a una expiración individual, no a una mezcla de vencimientos.</p></div><span class="mini-pill">ATM IV · DTE</span></div><div id="opt-term-chart" class="w-full h-[330px] mt-2"><div class="text-right text-xs text-gray-500 p-2" role="status">Cargando IV…</div></div></div><div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-4"><div class="metric p-4"><b class="text-xs text-white">CÓMO LEERLO</b><p class="text-[10px] text-gray-400 mt-2">GEX: barras por strike bajo un modelo de exposición; verde y rojo representan el signo del modelo, no compras o ventas observadas. OI: contratos abiertos, no volumen negociado hoy. Call Wall azul y Put Wall rojo: concentraciones de OI, no soportes garantizados. Max Pain dorado: mínimo desembolso teórico al vencimiento, no una zona de deslizamiento. Gamma Flip: nivel modelado donde cambiaría el signo agregado; si no se puede calcular, queda vacío. IV ATM: volatilidad anualizada implícita cercana al precio; cada punto corresponde a un vencimiento distinto, no a un pronóstico de precio.</p></div><div class="metric p-4"><b class="text-xs text-white">DATOS Y LIMITACIONES</b><p class="text-[10px] text-gray-400 mt-2">La cobertura depende del proveedor y se indica junto a cada vencimiento. Los niveles Yahoo describen la muestra recibida. Si no hay varios vencimientos con IV válida, la term structure lo indicará expresamente.</p></div></div></div>';
+ const expiries=optionExpiryChoices(m);const selectedExp=p?optionProfileKey(p):'';
+ const expirySelect=expiries.length?'<label class="text-[11px] text-gray-400">Vencimiento <select aria-label="Vencimiento opciones" onchange="window.__optExpiration=this.value;renderContent()" class="bg-slate-900 text-white border border-slate-700 rounded-lg px-2 py-2 ml-2">'+expiries.map(x=>'<option value="'+esc(optionProfileKey(x))+'" '+(optionProfileKey(x)===selectedExp?'selected':'')+'>'+esc(x.expiration)+' · '+esc(optionTenorBand(x.expiration))+' · '+esc(x.contractCode||'')+' · '+(Number.isFinite(x.gammaFlip)?'GEX + Flip':x.gammaNet!=null?'GEX':'OI / muestra')+'</option>').join('')+'</select></label>':'';
+ const view=optionWorkspaceView();
+ const selector='<div class="metric option-selectors p-4 flex flex-wrap items-center justify-between gap-3"><div><b>'+title+'</b><p class="text-xs mt-1">'+esc(status)+'</p></div><div class="flex flex-wrap gap-2">'+tenorSelect+expirySelect+'</div></div>';
+ const fieldLabel='<label class="text-xs">Métrica por strike <select aria-label="Métrica por strike" onchange="window.__optStrikeMetric=this.value;renderContent()">'+
+  [['oi','Open Interest'],['volume','Volumen'],['gex','GEX']].map(([key,label])=>'<option value="'+key+'" '+((window.__optStrikeMetric||'oi')===key?'selected':'')+'>'+label+'</option>').join('')+'</select></label>';
+ const views={
+  map:'<div id="opt-price-levels" class="metric p-4"></div>',
+  exposure:'<div class="metric p-4">'+fieldLabel+'<div id="opt-gex-chart" class="w-full h-[475px]"></div><div id="opt-oi-chart" class="w-full h-[360px]"></div><div id="opt-heatmap" class="w-full"></div></div>',
+  volatility:'<div class="metric p-4"><h3 class="font-bold">Volatilidad implícita por vencimiento</h3><div id="opt-term-chart" class="w-full h-[330px]"></div><div id="opt-cone-chart"></div><div id="opt-iv-surface"></div></div>',
+  data:''
+ };
+ const raw=optionMarkets(macroDatabase.__options||{}).find(x=>x.ticker===m.ticker);
+ return selector+(view==='map'?optionOtherFlips(raw,m,p):'')+'<!--options-map-->'+views[view];
 }
 
 function toggleOptionLevel(input){
@@ -1427,17 +1622,22 @@ function toggleOptionLevel(input){
  window.__optHiddenLevels=[...levels];renderContent();
 }
 function __drawOptionsCharts(m,p){
- const root=document.getElementById('sec-options');if(!root)return;
+ const current=()=>{
+  const raw=optionMarkets(macroDatabase.__options||{}).find(x=>x.ticker===m.ticker);
+  return window.__optTicker===m.ticker && (!raw||optionSourceView(raw).profiles===m.profiles) && optionsSelectedProfile(m)===(p?.expiration?p:null);
+ };
+ const root=document.getElementById('sec-options');if(!root||!current())return;
  const source=(Array.isArray(p?.strikeMap)&&p.strikeMap.length)?p.strikeMap:(Array.isArray(p?.topGexStrikes)?p.topGexStrikes:[]);
  const byStrike=new Map();
  for(const x of source){
   const strike=__optNum(x.strike);if(strike===null)continue;
-  const q=byStrike.get(strike)||{strike,gex:null,callOi:0,putOi:0,callVolume:null,putVolume:null};
+  const q=byStrike.get(strike)||{strike,gex:null,callOi:null,putOi:null,callVolume:null,putVolume:null};
   const gex=__optNum(x.gex);if(gex!==null)q.gex=(q.gex??0)+gex;
   const typ=String(x.type||'').toUpperCase();
-  if(typ==='C'||typ==='CALL')q.callOi+=__optNum(x.callOi??x.callOpenInterest??x.oi)||0;
-  else if(typ==='P'||typ==='PUT')q.putOi+=__optNum(x.putOi??x.putOpenInterest??x.oi)||0;
-  else{q.callOi+=__optNum(x.callOi??x.callOpenInterest)||0;q.putOi+=__optNum(x.putOi??x.putOpenInterest)||0;}
+  const callOi=__optNum(x.callOi??x.callOpenInterest??(typ==='C'||typ==='CALL'?x.oi:null));
+  const putOi=__optNum(x.putOi??x.putOpenInterest??(typ==='P'||typ==='PUT'?x.oi:null));
+  if(callOi!==null)q.callOi=(q.callOi??0)+callOi;
+  if(putOi!==null)q.putOi=(q.putOi??0)+putOi;
   const cv=__optNum(x.callVolume??(typ==='C'||typ==='CALL'?x.volume:null)),pv=__optNum(x.putVolume??(typ==='P'||typ==='PUT'?x.volume:null));
   if(cv!==null)q.callVolume=(q.callVolume??0)+cv;if(pv!==null)q.putVolume=(q.putVolume??0)+pv;
   byStrike.set(strike,q);
@@ -1446,61 +1646,132 @@ function __drawOptionsCharts(m,p){
  const empty=(id,msg)=>{const el=document.getElementById(id);if(el)el.innerHTML='<div class="h-full min-h-[150px] flex items-center justify-center text-center text-xs text-gray-400 px-4">'+msg+'</div>';};
  // ivAtm/atmIV in the feed are percentage points, including values below 3%.
  const ivPct=v=>{const n=__optNum(v);return n!==null&&n>0?n:null;};
- const term=optionsUsableProfiles(m).filter(q=>!p?.contractCode||q.contractCode===p.contractCode).filter(q=>!p?.settlementModel||q.observedAt===p.observedAt).map(q=>{
+ const term=optionsUsableProfiles(m).filter(q=>!p?.contractCode||q.contractCode===p.contractCode).filter(q=>!p?.observedAt||q.observedAt===p.observedAt).map(q=>{
   const expiry=/^\d{4}-\d{2}-\d{2}$/.test(q.expiration||'')?Date.parse(q.expiration+'T00:00:00Z'):NaN;
-  const observed=q.observedAt||new Date().toISOString().slice(0,10);
+  const observed=String(q.valuationAt||q.observedAt||m.asOf||'').slice(0,10);
   const reference=Date.parse(observed+'T00:00:00Z');
   const dte=Number.isFinite(expiry)&&Number.isFinite(reference)?Math.round((expiry-reference)/86400000):null;
   const iv=ivPct(q.ivAtm??q.atmIV);
   return {dte,iv,expiration:q.expiration||'—',observed,source:q.source||m.source||''};
  }).filter(q=>q.dte!==null&&q.dte>=0&&q.iv!==null&&q.iv>0&&q.iv<500&&/^\d{4}-\d{2}-\d{2}$/.test(q.expiration)&&q.expiration>=new Date().toISOString().slice(0,10)).filter((q,i,arr)=>arr.findIndex(x=>x.expiration===q.expiration)===i).sort((a,b)=>a.dte-b.dte);
  const priceEl=document.getElementById('opt-price-levels');
- const priceAsset=(macroDatabase.__darkPoolPrints?.assets||{})[m.ticker];
- const priceFrame=['1d','4h','1h'].includes(window.__optPriceFrame)?window.__optPriceFrame:'1d';
+ const indexSeries=macroDatabase.__options?.indexCandles?.[m.ticker];
+ const priceAsset=p?.priceBasis==='futures'?null:indexSeries?.candles?.length?{ohlcTimeframes:{'1d':indexSeries}}:(macroDatabase.__darkPoolPrints?.assets||{})[m.ticker];
+ const priceFrame=priceAsset?.ohlcTimeframes?.[window.__optPriceFrame]?.candles?.length?window.__optPriceFrame:'1d';
  const priceCandles=(priceAsset?.ohlcTimeframes?.[priceFrame]?.candles||[]).filter(c=>
   Number.isFinite(c.ts)&&['open','high','low','close'].every(k=>Number.isFinite(c[k]))).slice(-70);
- if(priceEl)priceEl.innerHTML='<div class="flex flex-wrap items-center justify-between gap-2"><div><b class="text-sm text-white">PRECIO Y NIVELES DE OPCIONES · '+esc(m.ticker||'')+'</b><p class="text-[10px] text-gray-400 mt-1">Velas Yahoo ya presentes en el monitor; niveles del vencimiento seleccionado. Fechas de precio y OI pueden diferir.</p></div><select aria-label="Intervalo velas de opciones" class="bg-slate-900 text-white border border-slate-700 rounded-lg px-2 py-1" onchange="window.__optPriceFrame=this.value;renderContent()">'+[['1d','1D'],['4h','4H'],['1h','1H']].map(([v,l])=>'<option value="'+v+'" '+(v===priceFrame?'selected':'')+'>'+l+'</option>').join('')+'</select></div><div id="opt-price-plot" class="w-full h-[350px] mt-2"></div>';
+ if(priceEl)priceEl.innerHTML='<div class="flex flex-wrap items-center justify-between gap-2"><div><b class="text-sm text-white">PRECIO Y NIVELES DE OPCIONES · '+esc(m.ticker||'')+'</b><p class="text-[10px] text-gray-400 mt-1">Niveles del vencimiento seleccionado. La fecha del precio y la del OI pueden diferir.</p></div><select aria-label="Intervalo velas de opciones" class="bg-slate-900 text-white border border-slate-700 rounded-lg px-2 py-1" onchange="window.__optPriceFrame=this.value;renderContent()">'+[['1d','1D'],['4h','4H'],['1h','1H']].filter(([key])=>key==='1d'||priceAsset?.ohlcTimeframes?.[key]?.candles?.length).map(([v,l])=>'<option value="'+v+'" '+(v===priceFrame?'selected':'')+'>'+l+'</option>').join('')+'</select></div><div id="opt-price-plot" class="w-full h-[350px] mt-2"></div>';
  if(priceEl)priceEl.insertAdjacentHTML('beforeend','<div class="grid grid-cols-2 md:grid-cols-4 gap-2 mt-2">'+
   [['GEX positivo',p?.gammaPositive],['GEX negativo',p?.gammaNegative],['GEX neto',p?.gammaNet],['OI con IV para modelo',p?.gammaFlipCoveragePct]].map(([label,value])=>
    '<div class="metric p-2"><span class="text-[10px] text-gray-400">'+label+'</span><b class="block text-sm text-white">'+(label==='OI con IV para modelo'?(value==null?'—':fmtNum(value,1)+'%'):fmtCompactMoney(value))+'</b></div>').join('')+
   '</div><p class="text-[10px] text-gray-500 mt-1">GEX = exposición modelada ante un movimiento del 1% del subyacente. Calls positivas y puts negativas son un supuesto; no se observa el libro de dealers. '+esc(p?.modelScope||'')+'</p>');
  __loadPlotly().then(P=>{
+  if(!root.isConnected||!current())return;
   const cfg={responsive:true,scrollZoom:true,displaylogo:false,modeBarButtonsToRemove:['lasso2d','select2d']};
-  const spot=__optNum(m.spot),flip=__optNum(p?.gammaFlip??p?.zeroGamma),pain=__optNum(p?.maxPain),callWall=__optNum(p?.callWallOi??p?.callWall),putWall=__optNum(p?.putWallOi??p?.putWall);
-  if(priceCandles.length>=5){
+  const draw=(id,data,layout)=>{
+   if(!document.getElementById(id))return;
+   const key=[m.ticker,m.source,optionProfileKey(p||{}),priceFrame,id].join(':');
+   const saved=(window.__optZoom??={});
+   if(saved[key]&&layout.xaxis)layout.xaxis={...layout.xaxis,range:saved[key],autorange:false};
+   P.newPlot(id,data,layout,cfg).then(plot=>plot?.on?.('plotly_relayout',change=>{
+    if(change['xaxis.autorange'])delete saved[key];
+    else if(change['xaxis.range[0]']!==undefined&&change['xaxis.range[1]']!==undefined)
+      saved[key]=[change['xaxis.range[0]'],change['xaxis.range[1]']];
+   }));
+  };
+  const spot=__optNum(p?.underlyingClose??p?.spot??m.spot),flip=__optNum(p?.gammaFlip??p?.zeroGamma),pain=__optNum(p?.maxPain),callWall=__optNum(p?.callWallOi??p?.callWall),putWall=__optNum(p?.putWallOi??p?.putWall);
+  if(priceEl&&priceCandles.length>=5){
    const low=Math.min(...priceCandles.map(c=>c.low)),high=Math.max(...priceCandles.map(c=>c.high));
    const pad=Math.max((high-low)*.1,high*.002);
    const compact=window.innerWidth<640;
    const levelVisible=l=>!(window.__optHiddenLevels||[]).includes(l);
-   const allLevels=[[spot,'Spot','#e2e8f0'],[flip,'Gamma Flip','#a78bfa'],[pain,'Max Pain','#fbbf24'],[callWall,'Call Wall','#38bdf8'],[putWall,'Put Wall','#fb7185']].filter(([v])=>v!==null);
-   const levels=allLevels.filter(([v,label])=>levelVisible(label)&&v>=low-pad&&v<=high+pad);
-   const bandHalf=Math.max((high-low)*.004,high*.0002);
-   document.getElementById('opt-price-plot')?.insertAdjacentHTML('afterend','<div class="flex flex-wrap gap-1 mt-2">'+allLevels.map(([v,label,color])=>'<label class="mini-pill" style="color:'+color+'"><input type="checkbox" aria-label="Mostrar '+label+'" '+(levelVisible(label)?'checked':'')+' onchange="toggleOptionLevel(this)" data-level="'+label+'"> '+label+' '+fmtNum(v,2)+(v>=low-pad&&v<=high+pad?'':' · fuera de escala')+'</label>').join('')+'</div><p class="text-[9px] text-gray-500 mt-1">'+esc(p?.expiration||'')+' · '+esc(optionTenorBand(p?.expiration))+' · snapshot '+esc(m.asOf||'sin fecha')+'. Las franjas de Call/Put Wall tienen grosor solo visual; el precio exacto es la cifra indicada. No son zonas de soporte o resistencia medidas.</p>');
-   P.newPlot('opt-price-plot',[{type:'candlestick',x:priceCandles.map(c=>new Date(c.ts*1000).toISOString()),
+   const band=p.expectedRanges?.horizons.find(row=>row.horizon==='1D')?.bands.find(row=>row.sigma===1);
+   const allLevels=[[spot,'Referencia','#e2e8f0'],[flip,'Gamma Flip','#fbbf24'],[pain,'Max Pain','#c4b5fd'],
+    [callWall,'Call Wall','#34d399'],[putWall,'Put Wall','#fb7185'],[band?.upper,'Rango +1σ','#38bdf8'],[band?.lower,'Rango −1σ','#38bdf8']]
+    .filter(([v])=>Number.isFinite(v)&&v>0);
+   const levels=allLevels.filter(([v,label])=>levelVisible(label)).sort((a,b)=>a[0]-b[0]);
+   const floor=Math.min(low,...levels.map(([v])=>v))-pad,ceil=Math.max(high,...levels.map(([v])=>v))+pad;
+   const height=compact?420:480;
+   const positions=[];
+   for(const [v] of levels)positions.push(Math.max(12,(v-floor)/(ceil-floor)*height,(positions.at(-1)??-12)+24));
+   for(let i=positions.length-1;i>=0;i--)positions[i]=Math.min(positions[i],(positions[i+1]??(height+12))-24);
+   const series=priceAsset.ohlcTimeframes[priceFrame];
+   const pricePlot=document.getElementById('opt-price-plot');
+   pricePlot.style.height=(height+75)+'px';
+   pricePlot.insertAdjacentHTML('beforebegin','<p class="text-xs mt-2">'+esc(series.symbol||m.ticker)+' · '+esc(series.source||'')+' · Última vela '+esc(series.observedAt||'')+(series.lastError?' · conservada':'')+'</p>');
+   document.getElementById('opt-price-plot')?.insertAdjacentHTML('afterend','<div class="flex flex-wrap gap-1 mt-2">'+allLevels.map(([v,label,color])=>'<label class="mini-pill" style="color:'+color+'"><input type="checkbox" aria-label="Mostrar '+label+'" '+(levelVisible(label)?'checked':'')+' onchange="toggleOptionLevel(this)" data-level="'+label+'"> '+label+' '+fmtNum(v,2)+'</label>').join('')+'</div><p class="text-[9px] text-gray-500 mt-1">'+esc(p?.expiration||'')+' · '+esc(optionTenorBand(p?.expiration))+' · snapshot '+esc(m.asOf||'sin fecha')+'. Niveles exactos y banda de 1σ en la referencia indicada.</p>');
+   draw('opt-price-plot',[{type:'candlestick',x:priceCandles.map(c=>new Date(c.ts*1000).toISOString()),
     open:priceCandles.map(c=>c.open),high:priceCandles.map(c=>c.high),low:priceCandles.map(c=>c.low),close:priceCandles.map(c=>c.close),
     increasing:{line:{color:'#22c55e',width:1.5},fillcolor:'#22c55e'},decreasing:{line:{color:'#f87171',width:1.5},fillcolor:'#f87171'},name:m.ticker}],{
-    paper_bgcolor:'transparent',plot_bgcolor:'transparent',font:{color:'#cbd5e1',size:10},margin:{l:compact?45:55,r:compact?20:105,t:20,b:compact?45:35},
-    xaxis:{rangeslider:{visible:false},gridcolor:'#334155',tickformat:compact?'%d %b':undefined,nticks:compact?4:undefined},yaxis:{range:[low-pad,high+pad],gridcolor:'#334155',title:'Precio'},
-    dragmode:'pan',hovermode:'x',shapes:levels.map(([v,label,color])=>label.endsWith('Wall')?{type:'rect',xref:'paper',x0:0,x1:1,y0:v-bandHalf,y1:v+bandHalf,fillcolor:color,opacity:.18,line:{color,width:1}}:{type:'line',xref:'paper',x0:0,x1:1,y0:v,y1:v,line:{color,width:1,dash:'dot'}}),
-    annotations:compact?[]:levels.map(([v,label,color])=>({xref:'paper',x:1.005,y:v,text:label+' '+fmtNum(v,2),showarrow:false,xanchor:'left',font:{size:9,color},bgcolor:'rgba(10,18,29,.9)'}))},cfg);
-  }else empty('opt-price-plot','No hay velas verificadas del mismo activo para este intervalo; no se mezcla el precio de otro instrumento.');
+    paper_bgcolor:'transparent',plot_bgcolor:'transparent',font:{color:'#cbd5e1',size:10},margin:{l:compact?45:55,r:compact?20:148,t:25,b:50},
+    xaxis:{rangeslider:{visible:false},gridcolor:'#334155',tickformat:compact?'%d %b':undefined,nticks:compact?4:undefined},yaxis:{range:[floor,ceil],gridcolor:'#334155',title:'Precio'},
+    dragmode:'pan',hovermode:'x',shapes:(band&&levelVisible('Rango +1σ')&&levelVisible('Rango −1σ')?[{type:'rect',xref:'paper',x0:0,x1:1,y0:band.lower,y1:band.upper,layer:'below',fillcolor:'rgba(56,189,248,.09)',line:{width:0}}]:[]).concat(levels.map(([v,label,color])=>({type:'line',xref:'paper',x0:0,x1:1,y0:v,y1:v,line:{color,width:1,dash:'dot'}}))),
+    annotations:levels.map(([v,label,color],index)=>({xref:'paper',x:1,y:v,text:(compact?'':label+' ')+fmtNum(v,2),showarrow:false,
+      xanchor:compact?'right':'left',yshift:positions[index]-(v-floor)/(ceil-floor)*height,font:{size:10,color},bgcolor:'rgba(10,18,29,.92)',bordercolor:color,borderwidth:1,borderpad:3}))});
+  }else if(priceEl)empty('opt-price-plot','No hay velas verificadas del mismo activo para este intervalo; no se mezcla el precio de otro instrumento.');
   if(raw.length){
    const marks=[[spot,'Spot'],[flip,'Gamma Flip'],[pain,'Max Pain'],[callWall,'Call Wall'],[putWall,'Put Wall']].filter(([v,label])=>v!==null&&v>0&&!(window.__optHiddenLevels||[]).includes(label));
-   const markColors={'Spot':'#e2e8f0','Gamma Flip':'#c4b5fd','Max Pain':'#fbbf24','Call Wall':'#38bdf8','Put Wall':'#fb7185'};
+   const markColors={'Spot':'#e2e8f0','Gamma Flip':'#fbbf24','Max Pain':'#c4b5fd','Call Wall':'#34d399','Put Wall':'#fb7185'};
    const shapes=marks.map(([v,label])=>({type:'line',x0:v,x1:v,y0:0,y1:1,yref:'paper',line:{color:markColors[label],width:label.includes('Wall')?2:1.5,dash:'dot'}}));
    const labelSlots={'Spot':{y:1.035,anchor:'bottom'},'Gamma Flip':{y:1.125,anchor:'bottom'},'Call Wall':{y:1.215,anchor:'bottom'},'Put Wall':{y:1.305,anchor:'bottom'},'Max Pain':{y:-0.23,anchor:'top'}};
    const anns=marks.filter(x=>x[0]!==null).map(([v,label])=>{const slot=labelSlots[label]||{y:1.04,anchor:'bottom'};return {x:v,y:slot.y,yref:'paper',text:label+' · '+fmtNum(v,2),showarrow:false,yanchor:slot.anchor,bgcolor:'rgba(10,18,29,.88)',bordercolor:markColors[label],borderwidth:1,borderpad:4,font:{size:11,color:markColors[label]}};});
-   if(source.some(x=>__optNum(x.gex)!==null)) P.newPlot('opt-gex-chart',[{x:raw.map(x=>x.strike),y:raw.map(x=>x.gex),type:'bar',name:'GEX modelado',marker:{color:raw.map(x=>x.gex>=0?'#22c55e':'#f87171')},hovertemplate:'Strike %{x}<br>GEX %{y:.3s} '+esc(p.gexUnit||'')+'<extra></extra>'}],{paper_bgcolor:'transparent',plot_bgcolor:'transparent',font:{color:'#cbd5e1',size:11},margin:{l:75,r:38,t:126,b:95},title:{text:'GEX por strike · exposición modelada',font:{size:13,color:'#f1f5f9'}},xaxis:{title:'Strike',gridcolor:'#334155',zerolinecolor:'#64748b'},yaxis:{title:p.gexUnit||'GEX',gridcolor:'#334155',zerolinecolor:'#64748b',separatethousands:true},shapes,annotations:anns,hovermode:'x unified'},cfg);
-   else empty('opt-gex-chart','OI y volumen disponibles. GEX no calculable sin IV/griegas verificadas.');
+   if(source.some(x=>__optNum(x.gex)!==null)) draw('opt-gex-chart',[{x:raw.map(x=>x.strike),y:raw.map(x=>x.gex),type:'bar',name:'GEX modelado',marker:{color:raw.map(x=>x.gex>=0?'#22c55e':'#f87171')},hovertemplate:'Strike %{x}<br>GEX %{y:.3s} '+esc(p.gexUnit||'')+'<extra></extra>'}],{paper_bgcolor:'transparent',plot_bgcolor:'transparent',font:{color:'#cbd5e1',size:11},margin:{l:75,r:38,t:126,b:95},title:{text:'GEX por strike · exposición modelada',font:{size:13,color:'#f1f5f9'}},xaxis:{title:'Strike',gridcolor:'#334155',zerolinecolor:'#64748b'},yaxis:{title:p.gexUnit||'GEX',gridcolor:'#334155',zerolinecolor:'#64748b',separatethousands:true},shapes,annotations:anns,hovermode:'x unified'});
+   else empty('opt-gex-chart','Exposición gamma por strike sin datos suficientes.');
    const showVol=window.__optStrikeMetric==='volume',metricLabel=showVol?'Volumen':'OI';
-   if(showVol&&!raw.some(x=>x.callVolume!==null||x.putVolume!==null))empty('opt-oi-chart','Volumen por strike no disponible para esta muestra.');
-   else P.newPlot('opt-oi-chart',[{x:raw.map(x=>x.strike),y:raw.map(x=>showVol?x.callVolume:x.callOi),type:'scatter',mode:'lines+markers',name:'Call '+metricLabel,line:{color:'#38bdf8',width:2.5},marker:{size:5},hovertemplate:'Strike %{x}<br>Call '+metricLabel+' %{y:,.0f}<extra></extra>'},{x:raw.map(x=>x.strike),y:raw.map(x=>showVol?x.putVolume:x.putOi),type:'scatter',mode:'lines+markers',name:'Put '+metricLabel,line:{color:'#fb7185',width:2.5},marker:{size:5},hovertemplate:'Strike %{x}<br>Put '+metricLabel+' %{y:,.0f}<extra></extra>'}],{paper_bgcolor:'transparent',plot_bgcolor:'transparent',font:{color:'#cbd5e1',size:11},margin:{l:65,r:38,t:126,b:95},shapes,annotations:anns,title:{text:showVol?'Volumen por strike':'Open interest por strike',font:{size:13,color:'#f1f5f9'}},xaxis:{title:'Strike',gridcolor:'#334155'},yaxis:{title:showVol?'Contratos negociados':'Contratos OI',gridcolor:'#334155',separatethousands:true},hovermode:'x unified'},cfg);
+   if(window.__optStrikeMetric==='gex')document.getElementById('opt-oi-chart')?.remove();
+   else if(showVol&&!raw.some(x=>x.callVolume!==null||x.putVolume!==null))empty('opt-oi-chart','Volumen por strike no disponible para esta muestra.');
+   else if(!showVol&&!raw.some(x=>x.callOi!==null||x.putOi!==null))empty('opt-oi-chart','Interés abierto por strike no reportado.');
+   else draw('opt-oi-chart',[{x:raw.map(x=>x.strike),y:raw.map(x=>showVol?x.callVolume:x.callOi),type:'scatter',mode:'lines+markers',name:'Call '+metricLabel,line:{color:'#38bdf8',width:2.5},marker:{size:5},hovertemplate:'Strike %{x}<br>Call '+metricLabel+' %{y:,.0f}<extra></extra>'},{x:raw.map(x=>x.strike),y:raw.map(x=>showVol?x.putVolume:x.putOi),type:'scatter',mode:'lines+markers',name:'Put '+metricLabel,line:{color:'#fb7185',width:2.5},marker:{size:5},hovertemplate:'Strike %{x}<br>Put '+metricLabel+' %{y:,.0f}<extra></extra>'}],{paper_bgcolor:'transparent',plot_bgcolor:'transparent',font:{color:'#cbd5e1',size:11},margin:{l:65,r:38,t:126,b:95},shapes,annotations:anns,title:{text:showVol?'Volumen por strike':'Open interest por strike',font:{size:13,color:'#f1f5f9'}},xaxis:{title:'Strike',gridcolor:'#334155'},yaxis:{title:showVol?'Contratos negociados':'Contratos OI',gridcolor:'#334155',separatethousands:true},hovermode:'x unified'});
   }else{
    document.getElementById('opt-gex-chart')?.remove();
    document.getElementById('opt-oi-chart')?.remove();
   }
+  const sameSurface=optionsUsableProfiles(m).filter(q=>q.strikeMap?.length&&q.contractCode===p.contractCode
+    &&(q.source||m.source)===(p.source||m.source)&&optionObservationDay(m,q)===optionObservationDay(m,p));
+  if(document.getElementById('opt-heatmap')){
+   const metric=window.__optStrikeMetric||'oi';
+   const merged=entry=>metric==='gex'?entry.gex:metric==='volume'?
+    (Number.isFinite(entry.callVolume)&&Number.isFinite(entry.putVolume)?entry.callVolume+entry.putVolume:null):
+    (Number.isFinite(entry.callOi)&&Number.isFinite(entry.putOi)?entry.callOi+entry.putOi:null);
+   const dated=sameSurface.map(q=>({expiration:q.expiration,points:new Map(q.strikeMap.map(x=>[x.strike,merged(x)]))}))
+    .filter(q=>[...q.points.values()].some(Number.isFinite));
+   const strikes=[...new Set(dated.flatMap(row=>[...row.points.keys()]))].sort((a,b)=>a-b);
+   if(dated.length>=2&&strikes.length){
+    dated.sort((a,b)=>a.expiration.localeCompare(b.expiration));
+    draw('opt-heatmap',[{type:'heatmap',x:dated.map(q=>q.expiration),y:strikes,
+      z:strikes.map(strike=>dated.map(row=>row.points.get(strike)??null)),hoverongaps:false,
+      hovertemplate:'%{x}<br>Strike %{y}<br>'+metric.toUpperCase()+' %{z:,.2f}<extra></extra>',
+      colorscale:metric==='gex'?[[0,'#ff637d'],[.5,'#182439'],[1,'#32cfac']]:'Viridis',zmid:metric==='gex'?0:undefined}],
+      {height:370,title:'Strike × vencimiento · '+metric.toUpperCase(),margin:{l:83,r:30,b:49,t:45},xaxis:{type:'category',automargin:true},yaxis:{title:'Strike'}});
+   }else empty('opt-heatmap','El mapa requiere dos vencimientos de la misma clase y captura con datos compatibles.');
+  }
+  if(document.getElementById('opt-iv-surface')){
+   const rows=sameSurface.map(q=>({expiration:q.expiration,strikes:new Map(q.strikeMap.filter(row=>
+    Number.isFinite(row.callIvPct)&&row.callIvPct>0).map(row=>[row.strike,row.callIvPct]))})).filter(row=>row.strikes.size>=3);
+   const strikes=[...new Set(rows.flatMap(row=>[...row.strikes.keys()]))].sort((a,b)=>a-b);
+   if(rows.length>=2)draw('opt-iv-surface',[{type:'heatmap',x:strikes,y:rows.map(row=>row.expiration),
+    z:rows.map(row=>strikes.map(strike=>row.strikes.get(strike)??null)),hoverongaps:false,
+    colorscale:'Viridis',hovertemplate:'Vencimiento %{y}<br>Strike %{x}<br>IV call %{z:.2f} %<extra></extra>'}],
+    {height:350,title:'IV de calls por strike y vencimiento (%)',margin:{l:83,r:30,b:45,t:45},xaxis:{title:'Strike'},yaxis:{type:'category'}});
+   else empty('opt-iv-surface','Superficie de IV pendiente de dos vencimientos de la misma captura y clase con tres strikes válidos por vencimiento.');
+  }
+  if(document.getElementById('opt-cone-chart')){
+   // Do not connect a near expiry after the 1M point. ACT/365 expiry remains in the table.
+   const days=p.expectedRanges?.horizons?.[0]?.annualPeriods===365;
+   const periods=days?{'1D':1,'1S':7,'1M':30}:{'1D':1,'1S':5,'1M':21};
+   const horizons=(p.expectedRanges?.horizons||[]).filter(h=>periods[h.horizon]);
+   const anchor=p.expectedRanges?.reference;
+   if(horizons.length&&Number.isFinite(anchor))draw('opt-cone-chart',[3,2,1].flatMap(sigma=>{
+    const x=[0,...horizons.map(h=>periods[h.horizon])],bands=horizons.map(h=>h.bands.find(b=>b.sigma===sigma));
+    const line={width:1,color:'rgba(81,202,250,.62)'};
+    return [{x,y:[anchor,...bands.map(b=>b.lower)],type:'scatter',mode:'lines',line,legendgroup:String(sigma),showlegend:false,name:'−'+sigma+'σ',hovertemplate:'%{y:.2f}<extra>−'+sigma+'σ</extra>'},
+     {x,y:[anchor,...bands.map(b=>b.upper)],type:'scatter',mode:'lines',line,legendgroup:String(sigma),name:'±'+sigma+'σ',fill:'tonexty',fillcolor:'rgba(56,189,248,.14)',hovertemplate:'%{y:.2f}<extra>+'+sigma+'σ</extra>'}];
+   }),{height:360,margin:{l:60,r:18,t:30,b:65},xaxis:{tickvals:[0,...Object.values(periods)],title:days?'Días naturales':'Sesiones'},yaxis:{automargin:true},legend:{orientation:'h',y:1.13},hovermode:'x unified',
+     shapes:[{type:'line',xref:'paper',x0:0,x1:1,y0:anchor,y1:anchor,line:{color:'#cbd5e1',width:1,dash:'dot'}}]});
+   else empty('opt-cone-chart','Sin IV y precio de referencia compatibles para formar bandas.');
+  }
   if(term.length){
-   P.newPlot('opt-term-chart',[{
+   draw('opt-term-chart',[{
     x:term.map(q=>q.expiration),y:term.map(q=>q.iv),type:'scatter',
     mode:term.length>=3?'lines+markers':'markers',name:'ATM IV',
     line:{color:'#a78bfa',width:1.5},marker:{size:9,color:'#c4b5fd',line:{color:'#f8fafc',width:1}},
@@ -1508,14 +1779,15 @@ function __drawOptionsCharts(m,p){
     hovertemplate:'ATM IV %{y:.2f}%<br>%{customdata[0]} días al vencimiento en la fecha de referencia %{customdata[1]}<br>%{customdata[2]}<extra></extra>'
    }],{
     paper_bgcolor:'transparent',plot_bgcolor:'transparent',font:{color:'#cbd5e1',size:11},
-    margin:{l:60,r:25,t:44,b:60},title:{text:'Volatilidad implícita por vencimiento · '+term.length+' fechas',font:{size:13,color:'#f1f5f9'}},
-    xaxis:{type:'date',title:'Fecha de vencimiento',gridcolor:'#334155'},
+    margin:{l:60,r:25,t:44,b:60},title:{text:term.length===1?'Un solo vencimiento':'IV implícita · '+term.length+' vencimientos',font:{size:13,color:'#f1f5f9'}},
+    xaxis:{type:term.length===1?'category':'date',tickformat:'%d/%m/%y',title:'Fecha de vencimiento',gridcolor:'#334155'},
     yaxis:{title:'IV ATM anualizada (%)',ticksuffix:'%',gridcolor:'#334155'},hovermode:'x unified'
-   },cfg);
+   });
   }else{
    empty('opt-term-chart','Sin vencimientos con IV ATM disponible en esta familia.');
   }
  }).catch(()=>{
+  if(!root.isConnected||!current())return;
   empty('opt-gex-chart','No se pudo cargar el motor gráfico. Recarga la página para reintentar.');
   empty('opt-oi-chart','No se pudo cargar el motor gráfico. Recarga la página para reintentar.');
   empty('opt-term-chart','No se pudo cargar el motor gráfico. Recarga la página para reintentar.');
@@ -1523,7 +1795,7 @@ function __drawOptionsCharts(m,p){
 }
 
 renderOptionsSection=function(){
- const o=macroDatabase.__options||{},markets=o.markets||[];
+ const o=macroDatabase.__options||{},markets=optionMarkets(o);
  let selected=window.__optTicker||'SPX';
  selected=String(selected).toUpperCase();
  const explicitCrypto=(selected==='BTC'||selected==='ETH');
@@ -1535,6 +1807,7 @@ renderOptionsSection=function(){
   })||null;
  }
  if(!m)m={ticker:selected,instrumentCode:selected,name:selected,family:(o.catalog||[]).find(x=>x.code===selected)?.family||'Referencia',referenceOnly:true,profiles:[],dataStatus:'REFERENCIA · SIN CADENA COMPLETA',method:'Se mantiene el activo elegido. No hay cadena completa disponible; se muestran solo los datos públicos que existan.'};
+ m=optionSourceView(m);
  const p=optionsSelectedProfile(m)||{};
  const chart=__optionsInteractiveHtml(m,p);
  const html=__renderOptionsLegacy();
@@ -1547,7 +1820,8 @@ renderOptionsSection=function(){
  const cmeReference='<p class="text-[10px] text-gray-400 mt-3">Opciones sobre futuros: <a class="text-cyan-300 underline" href="https://www.cmegroup.com/tools-information/quikstrike/open-interest-heatmap.html" target="_blank" rel="noopener noreferrer">consultar el OI por strike en el heatmap oficial de CME</a> (ES, NQ, oro y crudo, según producto disponible). ES es un futuro distinto de las opciones SPX o SPY; sus niveles no se superponen aquí.</p>';
  const comparison=['SPX','SPY','QQQ'].includes(m.ticker)?'<details class="py-3 border-t border-slate-700"><summary class="text-sm cursor-pointer">Contrastar niveles · fuentes externas</summary><p class="text-xs text-gray-400 mt-2">Comparar el mismo activo, sesión, vencimiento y método. Son modelos externos: no se mezclan ni sustituyen la cadena seleccionada.</p><div class="flex flex-wrap gap-4 text-sm mt-3"><a class="text-sky-300 underline" href="https://www.easybear.ai/gex?ticker='+encodeURIComponent(m.ticker)+'" target="_blank" rel="noopener noreferrer">EasyBear · retrasado</a><a class="text-sky-300 underline" href="https://firmtape.com/" target="_blank" rel="noopener noreferrer">FirmTape · sesión y modelo</a><a class="text-sky-300 underline" href="https://www.gexmetrix.com/gamma_dashboard" target="_blank" rel="noopener noreferrer">GEX Metrix</a>'+(m.ticker==='SPX'?'<a class="text-sky-300 underline" href="https://www.spxlens.com/" target="_blank" rel="noopener noreferrer">SPX Lens</a>':'')+'</div></details>':'';
  const marker='<div class="metric rounded-xl p-4"><b class="text-sm text-white">METODOLOGÍA</b>';
- const out=html.replace('<section id="sec-options" class="space-y-4">','<section id="sec-options" class="space-y-4">'+optionAvailabilityNotice(m)+optionRecoveryArchive(m)+optionSnapshotHistory(m,p)).replace(marker,chart+'<div id="options-data-details" class="metric rounded-xl p-5"><h3 class="text-base font-bold">Opciones · fuente, vigencia y metodología</h3>'+diag+cmeReference+comparison+marker).replace('</section>','</div></section>');
+ const info=optionWorkspaceView()==='data'?optionAvailabilityNotice(m)+optionRecoveryArchive(m)+optionSnapshotHistory(m,p):'';
+ const out=html.replace(marker,chart+info+'<div id="options-data-details" class="metric rounded-xl p-5"><h3 class="text-base font-bold">Opciones · fuente, vigencia y metodología</h3>'+diag+cmeReference+comparison+marker).replace('</section>','</div></section>');
  setTimeout(()=>__drawOptionsCharts(m,p),80);
  return out;
 };
@@ -1564,19 +1838,36 @@ renderDarkPoolSection=function(){
   __loadPlotly().then(P=>{
    const base=ps.map(x=>({ts:Number(x.ts),price:Number(x.price)})).filter(x=>Number.isFinite(x.ts)&&Number.isFinite(x.price)).sort((a,b)=>a.ts-b.ts);
    const frame=window.__darkTimeframe||'1d';const candles=(a.ohlcTimeframes?.[frame]?.candles||(frame==='1d'?a.ohlc:[])||[]).filter(c=>['open','high','low','close'].every(k=>Number.isFinite(c[k])));
-   const prints=(a.prints||[]).filter(v7PrintAllowed).filter(p=>(!window.__darkSide||window.__darkSide==='ALL'||String(p.side||'UNKNOWN').toUpperCase()===window.__darkSide)&&Number(p.notional||0)>=Number(window.__darkMinNotional||0)).filter(p=>v7PrintCanOverlay(p,frame)).map(p=>({ts:v7PrintEpoch(p,candles.length?candles:base,frame),price:Number(p.price),side:String(p.side||'UNKNOWN').toUpperCase(),size:Number(p.size)||0,notional:Number(p.notional)||0,time:p.timestamp+(p.timestampPrecision==='date'?' · anclaje diario, no hora de ejecución; zona horaria no indicada':'')})).filter(x=>Number.isFinite(x.ts)&&Number.isFinite(x.price)&&x.price>0);
+   const prints=(host.dataset.prints==='false'?[]:host.deskPrints||a.prints||[]).filter(v7PrintAllowed).filter(p=>(!window.__darkSide||window.__darkSide==='ALL'||String(p.side||'UNKNOWN').toUpperCase()===window.__darkSide)&&Number(p.notional||0)>=Number(window.__darkMinNotional||0)).filter(p=>v7PrintCanOverlay(p,frame)).map(p=>({ts:v7PrintEpoch(p,candles.length?candles:base,frame),price:Number(p.price),side:String(p.side||'UNKNOWN').toUpperCase(),size:Number(p.size)||0,notional:Number(p.notional)||0,time:p.timestamp})).filter(x=>Number.isFinite(x.ts)&&Number.isFinite(x.price)&&x.price>0);
    const trace=[{x:base.map(x=>new Date(x.ts*1000)),y:base.map(x=>x.price),type:'scatter',mode:'lines',name:'Precio',line:{color:'#38bdf8',width:4.5},hovertemplate:'%{x|%d/%m %H:%M}<br>Precio %{y:.2f}<extra></extra>'}];
    if(candles.length>1)trace[0]={type:'candlestick',name:'OHLC · '+frame,x:candles.map(c=>new Date(c.ts*1000)),open:candles.map(c=>c.open),high:candles.map(c=>c.high),low:candles.map(c=>c.low),close:candles.map(c=>c.close),opacity:1,increasing:{fillcolor:'#2de2b1',line:{color:'#7fffe1',width:1.6}},decreasing:{fillcolor:'#ff5577',line:{color:'#ffb0c0',width:1.6}}};
    let annotations=[];
    if(prints.length){
     const largest=[...prints].sort((a,b)=>b.notional-a.notional).slice(0,12);
-    trace.push({x:prints.map(x=>new Date(x.ts*1000)),y:prints.map(x=>x.price),type:'scatter',mode:'markers',name:'Prints',marker:{size:prints.map(x=>Math.max(8,Math.min(24,Math.sqrt(Math.max(x.size,1))/5))),color:prints.map(x=>x.side==='BUY'?'#34d399':x.side==='SELL'?'#f87171':'#facc15'),opacity:.88,line:{width:1.3,color:'#e5e7eb'}},customdata:prints.map(x=>[x.side,x.size,x.notional,x.time]),hovertemplate:'%{customdata[3]}<br>Precio %{y:.2f}<br>%{customdata[0]} · %{customdata[1]:,.0f} títulos<br>Notional %{customdata[2]:,.0f}<br>%{customdata[3]}<extra></extra>'});
+    trace.push({x:prints.map(x=>new Date(x.ts*1000)),y:prints.map(x=>x.price),type:'scatter',mode:'markers',name:'Prints',marker:{size:prints.map(x=>x.notional),sizemode:'area',sizeref:2*Math.max(1,...prints.map(x=>x.notional))/(24*24),sizemin:6,color:prints.map(x=>x.side==='BUY'?'#34d399':x.side==='SELL'?'#f87171':'#b69afa'),opacity:.88,line:{width:1.3,color:'#e5e7eb'}},customdata:prints.map(x=>[x.side==='UNKNOWN'?'Sin lado':x.side,x.size,x.notional,x.time]),hovertemplate:'%{customdata[3]}<br>Precio %{y:.2f}<br>%{customdata[0]} · %{customdata[1]:,.0f} títulos<br>Nocional %{customdata[2]:,.0f}<extra></extra>'});
     const offsets=[[50,-55],[-55,55],[65,45],[-65,-45],[85,-20],[-85,20]];
     annotations=largest.slice(0,6).map((p,i)=>({x:new Date(p.ts*1000),y:p.price,xref:'x',yref:'y',text:fmtNum(p.price,2)+' · '+fmtCompactMoney(p.notional)+'<br>'+esc(String(p.time).slice(0,10).split('-').reverse().join('/')),showarrow:true,arrowhead:0,arrowwidth:1,arrowcolor:'#94a3b8',ax:offsets[i][0],ay:offsets[i][1],bgcolor:'rgba(15,23,42,0)',bordercolor:'rgba(148,163,184,0.45)',borderwidth:1,borderpad:3,font:{size:10,color:'#f8fafc'}}));
    }
-   host.replaceChildren();host.style.height='720px';host.style.minHeight='720px';host.style.background='linear-gradient(180deg,#1a2b40,#142235)';
-   P.newPlot(host,trace,{paper_bgcolor:'transparent',plot_bgcolor:'rgba(8,17,28,.92)',font:{color:'#e2e8f0',size:12},margin:{l:78,r:28,t:30,b:85},xaxis:{title:'Fecha',gridcolor:'#334155',tickfont:{size:12,color:'#e2e8f0'},rangeslider:{visible:true,thickness:.08},rangeselector:{bgcolor:'#111827',activecolor:'#334155',font:{color:'#e5e7eb',size:10},buttons:[{count:7,label:'1S',step:'day',stepmode:'backward'},{count:1,label:'1M',step:'month',stepmode:'backward'},{count:3,label:'3M',step:'month',stepmode:'backward'},{step:'all',label:'Todo'}]}},yaxis:{title:'Precio',gridcolor:'#334155',tickfont:{size:12,color:'#e2e8f0'},tickformat:',.2f',automargin:true},shapes:[...prints.map(p=>({type:'line',xref:'x',x0:new Date(p.ts*1000),x1:new Date(base[base.length-1].ts*1000),yref:'y',y0:p.price,y1:p.price,line:{color:'#a78bfa',width:1,dash:'dash'},opacity:.65})),...(frame==='1d'&&window.__darkClusters&&typeof v7DarkClusters==='function'?v7DarkClusters(a,window.__darkClusterSessions||5).bins.map(r=>({type:'rect',xref:'paper',x0:0,x1:1,yref:'y',y0:r.low,y1:r.high,fillcolor:'#fbbf24',opacity:.12,line:{width:0}})):[])],annotations:annotations,hovermode:'closest'}, {responsive:true,displaylogo:false,scrollZoom:true});
-  }).catch(()=>{});
+   const overlay=host.dataset.combined!=='true'&&window.__darkOptionOverlay;
+   const optionMarket=overlay&&optionMarkets(macroDatabase.__options||{}).find(m=>m.ticker===window.__darkPoolTicker);
+   const scopedOption=optionMarket&&optionSourceView(optionMarket);
+   const optionProfile=scopedOption&&optionsAllProfiles(scopedOption).filter(x=>x.priceBasis!=='futures')
+     .sort((a,b)=>optionMapQuality(b)-optionMapQuality(a))[0];
+   const levelNames=[['Call Wall',optionProfile?.callWallOi,'#34d399'],['Put Wall',optionProfile?.putWallOi,'#fb7185'],
+     ['Gamma Flip',optionProfile?.gammaFlip,'#fbbf24'],['Max Pain',optionProfile?.maxPain,'#c4b5fd']].filter(([,v])=>Number.isFinite(v)&&v>0);
+
+   const plotPrices=candles.length?candles.flatMap(c=>[c.low,c.high]):base.map(p=>p.price);
+   const inView=levelNames.filter(([,v])=>v>=Math.min(...plotPrices)&&v<=Math.max(...plotPrices));
+   if(overlay){
+    const note=document.createElement('p');note.className='text-xs text-gray-400 mt-2';
+    note.textContent=levelNames.length?window.__darkPoolTicker+' · opciones '+optionProfile.expiration+' · '+optionObservationDay(scopedOption,optionProfile)+' · '+(optionProfile.source||scopedOption.source)+(inView.length<levelNames.length?' · algunos niveles están fuera de la escala':''):'Sin niveles de opciones en la misma escala para el activo.';
+    host.after(note);
+   }
+   const optionShapes=inView.map(([label,v,color])=>({name:'Opciones · '+label,type:'line',xref:'paper',x0:0,x1:1,y0:v,y1:v,line:{color,width:1,dash:'dot'}}));
+   if(!host.isConnected)return;
+   host.replaceChildren();host.style.height='720px';host.style.minHeight=host.closest('.desk')?'0':'720px';host.style.background='linear-gradient(180deg,#1a2b40,#142235)';
+   P.newPlot(host,trace,{paper_bgcolor:'transparent',plot_bgcolor:'rgba(8,17,28,.92)',font:{color:'#e2e8f0',size:12},margin:{l:78,r:28,t:30,b:85},xaxis:{title:'Fecha',gridcolor:'#334155',tickfont:{size:12,color:'#e2e8f0'},rangeslider:{visible:true,thickness:.08},rangeselector:{bgcolor:'#111827',activecolor:'#334155',font:{color:'#e5e7eb',size:10},buttons:[{count:7,label:'1S',step:'day',stepmode:'backward'},{count:1,label:'1M',step:'month',stepmode:'backward'},{count:3,label:'3M',step:'month',stepmode:'backward'},{step:'all',label:'Todo'}]}},yaxis:{title:'Precio',gridcolor:'#334155',tickfont:{size:12,color:'#e2e8f0'},tickformat:',.2f',automargin:true},shapes:[...optionShapes,...prints.slice(-100).map(p=>({type:'line',xref:'x',x0:new Date(p.ts*1000),x1:new Date(base[base.length-1].ts*1000),yref:'y',y0:p.price,y1:p.price,line:{color:'#a78bfa',width:1,dash:'dash'},opacity:.65})),...(frame==='1d'&&window.__darkClusters&&typeof v7DarkClusters==='function'?v7DarkClusters(a,window.__darkClusterSessions||5).bins.map(r=>({type:'rect',xref:'paper',x0:0,x1:1,yref:'y',y0:r.low,y1:r.high,fillcolor:'#fbbf24',opacity:.12,line:{width:0}})):[])],annotations:annotations,hovermode:'closest'}, {responsive:true,displaylogo:false,scrollZoom:true});
+  }).catch(()=>{if(host.isConnected)host.insertAdjacentText('beforeend','No se ha podido abrir el gráfico interactivo.');});
  },40);
  return html;
 };
@@ -1671,7 +1962,7 @@ function renderFxComparator(){
  const sharesFmt=v=>Number.isFinite(Number(v))?Number(v).toLocaleString('es-ES',{maximumFractionDigits:0}):'—';
  const radarRows=radarSignals.map(q=>'<tr class="border-b border-gray-800/70"><td class="py-1.5 pr-2 font-semibold text-white">'+esc(q.symbol||'—')+'</td><td class="py-1.5 text-right">'+esc(q.price||'—')+'</td><td class="py-1.5 text-right">'+esc(q.shares||'—')+'</td><td class="py-1.5 text-right">'+esc(q.notional||'—')+'</td></tr>').join('');
  const finraRows=finraMarkets.map(q=>finraWeekly?'<tr class="border-b border-gray-800/70"><td class="py-1.5 pr-2 font-semibold text-white">'+esc(q.symbol||'—')+'</td><td class="py-1.5 text-right">'+sharesFmt(q.totalOffExchange)+'</td><td class="py-1.5 text-right text-gray-300">'+sharesFmt(q.atsShares)+'</td><td class="py-1.5 text-right text-gray-300">'+sharesFmt(q.otcShares)+'</td><td class="py-1.5 text-right text-gray-400">'+esc(q.weekStart||'—')+'</td></tr>':'<tr class="border-b border-gray-800/70"><td class="py-1.5 pr-2 font-semibold text-white">'+esc(q.symbol||'—')+'</td><td class="py-1.5 text-right">'+sharesFmt(q.totalOffExchange)+'</td><td class="py-1.5 text-right text-violet-200">'+(q.offExchangePct!=null&&q.offExchangePct!==''&&Number.isFinite(Number(q.offExchangePct))?fmtNum(q.offExchangePct,2)+'%':'—')+'</td><td class="py-1.5 text-right text-gray-300">'+(q.offExchange30dPct!=null&&q.offExchange30dPct!==''&&Number.isFinite(Number(q.offExchange30dPct))?fmtNum(q.offExchange30dPct,2)+'%':'—')+'</td><td class="py-1.5 text-right text-gray-400">'+esc(q.weekStart||'—')+'</td></tr>').join('');
- const darkDeskHtml='<div class="grid grid-cols-1 xl:grid-cols-2 gap-4"><div class="metric rounded-xl p-4"><div class="flex flex-wrap items-center justify-between gap-2"><b class="text-sm text-white">DARK-FLOW RADAR · SEÑALES ESTIMADAS</b><span class="mini-pill">'+esc(darkRadar.dataStatus||'MODELED · NOT PRINTS')+'</span></div><div class="grid grid-cols-2 md:grid-cols-4 gap-2 mt-3"><div class="rounded-lg bg-slate-950/60 p-2"><div class="text-[9px] text-gray-500">NOTIONAL SEGUIDO</div><b class="text-xs text-white">'+esc(darkRadar.trackedNotional||'—')+'</b></div><div class="rounded-lg bg-slate-950/60 p-2"><div class="text-[9px] text-gray-500">MAYOR MODELED</div><b class="text-xs text-white">'+esc(darkRadar.largestModeled||'—')+'</b></div><div class="rounded-lg bg-slate-950/60 p-2"><div class="text-[9px] text-gray-500">BUY-SIDE EST.</div><b class="text-xs text-white">'+(Number.isFinite(Number(darkRadar.buySideEstimate))?fmtNum(darkRadar.buySideEstimate,1)+'%':'—')+'</b></div><div class="rounded-lg bg-slate-950/60 p-2"><div class="text-[9px] text-gray-500">DIX</div><b class="text-xs text-white">'+(Number.isFinite(Number(darkRadar.dix))?fmtNum(darkRadar.dix,1)+'%':'—')+'</b><div class="text-[9px] text-gray-500">'+esc(darkRadar.dixDate||'—')+'</div></div></div><div class="overflow-x-auto mt-3"><table class="w-full min-w-[380px] text-[10px]"><thead><tr class="text-[9px] text-gray-500 uppercase border-b border-gray-700"><th class="text-left py-1.5 pr-2">Ticker</th><th class="text-right">Precio</th><th class="text-right">Shares</th><th class="text-right">Notional</th></tr></thead><tbody>'+(radarRows||'<tr><td colspan="4" class="py-2 text-gray-500">Radar público sin filas en esta actualización.</td></tr>')+'</tbody></table></div><p class="text-[9px] text-amber-300 mt-3">Estimaciones del proveedor; no son ejecuciones individuales verificadas ni demuestran intención de compra/venta.</p></div><div class="metric rounded-xl p-4"><div class="flex flex-wrap justify-between items-center gap-2"><b class="text-sm text-white">'+(finraWeekly?'FINRA · OFF-EXCHANGE AGREGADO':'OFF-EXCHANGE · RESUMEN PÚBLICO')+'</b><span class="mini-pill">'+finraFresh+'</span></div><div class="text-[9px] text-gray-500 mt-1">Última fecha disponible: '+esc(finraAsOf||'—')+(finraAgeDays!==null?' · '+finraAgeDays+' días de antigüedad':'')+'</div><div class="overflow-x-auto mt-3"><table class="w-full min-w-[410px] text-[10px]"><thead><tr class="text-[9px] text-gray-500 uppercase border-b border-gray-700"><th class="text-left py-1.5 pr-2">Ticker</th><th class="text-right">Shares total</th>'+(finraWeekly?'<th class="text-right">ATS</th><th class="text-right">OTC</th>':'<th class="text-right">Off-exch. %</th><th class="text-right">Media 30D</th>')+'<th class="text-right">'+(finraWeekly?'Semana':'Fecha')+'</th></tr></thead><tbody>'+(finraRows||'<tr><td colspan="5" class="py-2 text-gray-500">FINRA no ha devuelto un resumen nuevo en esta actualización.</td></tr>')+'</tbody></table></div><p class="text-[9px] text-gray-500 mt-3">'+(finraWeekly?'FINRA es volumen agregado semanal retrasado; no aporta el precio ni el lado de cada print.':'Agregado público diario de volumen off-exchange; no equivale al desglose semanal FINRA ATS/OTC ni identifica comprador/vendedor.')+'</p></div></div>';
+ const darkDeskHtml='<div class="grid grid-cols-1 xl:grid-cols-2 gap-4"><details class="metric rounded-xl p-4"><summary class="font-semibold">Radar estimado y DIX</summary><div class="flex flex-wrap items-center justify-between gap-2"><span class="mini-pill">'+esc(darkRadar.dataStatus||'MODELED · NOT PRINTS')+'</span></div><div class="grid grid-cols-2 md:grid-cols-4 gap-2 mt-3"><div class="rounded-lg bg-slate-950/60 p-2"><div class="text-[9px] text-gray-500">NOTIONAL SEGUIDO</div><b class="text-xs text-white">'+esc(darkRadar.trackedNotional||'—')+'</b></div><div class="rounded-lg bg-slate-950/60 p-2"><div class="text-[9px] text-gray-500">MAYOR MODELED</div><b class="text-xs text-white">'+esc(darkRadar.largestModeled||'—')+'</b></div><div class="rounded-lg bg-slate-950/60 p-2"><div class="text-[9px] text-gray-500">BUY-SIDE EST.</div><b class="text-xs text-white">'+(Number.isFinite(Number(darkRadar.buySideEstimate))?fmtNum(darkRadar.buySideEstimate,1)+'%':'—')+'</b></div><div class="rounded-lg bg-slate-950/60 p-2"><div class="text-[9px] text-gray-500">DIX</div><b class="text-xs text-white">'+(Number.isFinite(Number(darkRadar.dix))?fmtNum(darkRadar.dix,1)+'%':'—')+'</b><div class="text-[9px] text-gray-500">'+esc(darkRadar.dixDate||'—')+'</div></div></div><div class="overflow-x-auto mt-3"><table class="w-full min-w-[380px] text-[10px]"><thead><tr class="text-[9px] text-gray-500 uppercase border-b border-gray-700"><th class="text-left py-1.5 pr-2">Ticker</th><th class="text-right">Precio</th><th class="text-right">Shares</th><th class="text-right">Notional</th></tr></thead><tbody>'+(radarRows||'<tr><td colspan="4" class="py-2 text-gray-500">Radar público sin filas en esta actualización.</td></tr>')+'</tbody></table></div><p class="text-[9px] text-amber-300 mt-3">Estimaciones del proveedor; no son ejecuciones individuales verificadas ni demuestran intención de compra/venta.</p></details><div class="metric rounded-xl p-4"><div class="flex flex-wrap justify-between items-center gap-2"><b class="text-sm text-white">'+(finraWeekly?'FINRA · OFF-EXCHANGE AGREGADO':'OFF-EXCHANGE · RESUMEN PÚBLICO')+'</b><span class="mini-pill">'+finraFresh+'</span></div><div class="text-[9px] text-gray-500 mt-1">Última fecha disponible: '+esc(finraAsOf||'—')+(finraAgeDays!==null?' · '+finraAgeDays+' días de antigüedad':'')+'</div><div class="overflow-x-auto mt-3"><table class="w-full min-w-[410px] text-[10px]"><thead><tr class="text-[9px] text-gray-500 uppercase border-b border-gray-700"><th class="text-left py-1.5 pr-2">Ticker</th><th class="text-right">Shares total</th>'+(finraWeekly?'<th class="text-right">ATS</th><th class="text-right">OTC</th>':'<th class="text-right">Off-exch. %</th><th class="text-right">Media 30D</th>')+'<th class="text-right">'+(finraWeekly?'Semana':'Fecha')+'</th></tr></thead><tbody>'+(finraRows||'<tr><td colspan="5" class="py-2 text-gray-500">FINRA no ha devuelto un resumen nuevo en esta actualización.</td></tr>')+'</tbody></table></div><p class="text-[9px] text-gray-500 mt-3">'+(finraWeekly?'FINRA es volumen agregado semanal retrasado; no aporta el precio ni el lado de cada print.':'Agregado público diario de volumen off-exchange; no equivale al desglose semanal FINRA ATS/OTC ni identifica comprador/vendedor.')+'</p></div></div>';
  const noIndividualPrints=(a.prints||[]).length?'':'<div class="rounded-lg border border-amber-900/50 bg-amber-950/20 p-3 mb-3 text-xs text-gray-300"><b class="text-amber-200">Sin prints individuales verificables en esta actualización</b><p class="text-[10px] text-gray-400 mt-1">Se mantiene la serie de precio y se muestran por separado el radar estimado y el volumen off-exchange agregado disponible. No se colocan puntos ficticios en el gráfico.</p></div>';
  const offHist=(dpx.history||[]).filter(q=>q.offExchangePct!=null&&q.offExchangePct!==''&&Number.isFinite(Number(q.offExchangePct))).slice(-30);
  const offPctVals=offHist.map(q=>Number(q.offExchangePct));
@@ -2210,7 +2501,14 @@ function renderContent() {
         function setFeedStatus(text, ok){
             const s=document.getElementById('feedStatus');
             const d=document.getElementById('feedDot');
-            if(s) s.textContent=text;
+            if(s){
+                const updated=ok&&text!==s.textContent;
+                s.textContent=text;
+                if(updated&&!document.hidden&&typeof requestAnimationFrame==='function'){
+                    s.classList.remove('feed-arrived');
+                    requestAnimationFrame(()=>requestAnimationFrame(()=>s.classList.add('feed-arrived')));
+                }
+            }
             if(d) d.className='w-2 h-2 rounded-full '+(ok?'bg-green-500':'bg-yellow-500');
         }
 
@@ -2225,7 +2523,17 @@ function renderContent() {
             if(selector)selector.value=theme;
             try{localStorage.setItem('macroTerminalTheme',theme);}catch(e){}
         }
+        function setVisualIntensity(value){
+            const levels=['essential','advanced','ultra'];
+            const level=levels.includes(value)?value:'essential';
+            document.body.classList.remove(...levels.map(name=>'visual-'+name));
+            document.body.classList.add('visual-'+level);
+            const selector=document.getElementById('macroIntensitySelect');
+            if(selector)selector.value=level;
+            try{localStorage.setItem('macroTerminalIntensity',level);}catch(e){}
+        }
         try{setTheme(localStorage.getItem('macroTerminalTheme')||'blue');}catch(e){setTheme('blue');}
+        try{setVisualIntensity(localStorage.getItem('macroTerminalIntensity')||'essential');}catch(e){setVisualIntensity('essential');}
         function manualRefresh(){
             setFeedStatus('Comprobando publicación…', false);
             loadExternalFeed(undefined, true);
@@ -2265,7 +2573,7 @@ const reset=(el,P)=>{if(!el||el.__rb||!el.parentNode)return;el.__rb=1;const b=do
 const fmtD=d=>d.toLocaleDateString('es-ES',{day:'2-digit',month:'2-digit'});
 function v2(el,l,d){
  if(!el)return [l,d];
- l.height=el.classList?.contains('dp-chart-wrap')?720:el.id==='fg-v2-chart'?550:el.id==='crypto-etf-flow-chart'?400:Math.max(l.height||0,460);el.style.height=l.height+'px';
+ l.height=el.classList?.contains('desk-plot')?l.height:el.classList?.contains('dp-chart-wrap')?(el.closest?.('.desk')?(innerWidth<640?445:570):720):el.id==='fg-v2-chart'?550:el.id==='crypto-etf-flow-chart'?400:Math.max(l.height||0,460);el.style.height=l.height+'px';
  l.font=Object.assign({},l.font,{size:13,color:getComputedStyle(document.body).getPropertyValue('--ink').trim()||'#cbd5e1'});
  for(const axis of ['yaxis','yaxis2'])if(l[axis])l[axis]=Object.assign({},l[axis],{automargin:true,tickfont:{size:13}});
  if(el.id==='cot-interactive-chart'&&d[0]&&d[0].x){
@@ -2292,7 +2600,7 @@ __loadPlotly=function(){return _lp().then(P=>{if(P.__v2)return P;P.__v2=1;const 
   if(el?.id==='fg-v2-chart')l.margin={l:70,r:75,t:90,b:65};
   l.hoverlabel={bgcolor:palette.panel,bordercolor:palette.grid,font:{color:palette.ink,size:12}};
   l.xaxis=Object.assign({showspikes:true,spikemode:'across',spikethickness:1,spikecolor:'#64748b'},l.xaxis);
-  c=Object.assign({},c,{displaylogo:false,displayModeBar:true,responsive:true,scrollZoom:true,doubleClick:'reset+autosize',modeBarButtonsToRemove:['select2d','lasso2d']});
+  c=Object.assign({},c,{displaylogo:false,displayModeBar:el?.closest?.('.desk')?'hover':true,responsive:true,scrollZoom:true,doubleClick:'reset+autosize',modeBarButtonsToRemove:['select2d','lasso2d']});
   [l,d]=v2(el,l,d);const r=n.call(P,h,d,l,c);reset(el,P);return r;};
  return P;});};
 const base={paper_bgcolor:'transparent',plot_bgcolor:'transparent',font:{color:'#cbd5e1',size:11},margin:{l:56,r:56,t:40,b:40},legend:{orientation:'h',y:1.15,x:0}};
@@ -2340,8 +2648,8 @@ new MutationObserver(()=>{drawFG();drawETF();}).observe(document.body,{childList
         });
     </script>
 
-    <script src="./v7-ui.js?v=20261122.5"></script>
-    <script src="./design-preview-v2.js?v=20261119"></script>
+    <script src="./v7-ui.js?v=20261214.map"></script>
+    <script src="./design-preview-v2.js?v=20261215.desk"></script>
     <script src="./source-refresh.js?v=20261122.4"></script>
 </body>
 </html>

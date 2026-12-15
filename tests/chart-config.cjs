@@ -2,7 +2,7 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const html=fs.readFileSync('index.html','utf8'),plots=[],timers=[],nodes=new Map();
 let observer;
-const elem=id=>({id,style:{},dataset:{},clientWidth:980,parentNode:null,classList:{contains:()=>false,add(){},remove(){}},querySelector:s=>nodes.get(s.slice(1)),remove(){nodes.delete(id);},replaceChildren(){},insertAdjacentElement(){},set innerHTML(v){this.markup=v;if(v.includes('id="fg-v2-chart"'))nodes.set('fg-v2-chart',elem('fg-v2-chart'));},get innerHTML(){return this.markup||'';}});
+const elem=id=>({id,isConnected:true,style:{},dataset:{},clientWidth:980,parentNode:null,classList:{contains:()=>false,add(){},remove(){}},querySelector:s=>nodes.get(s.slice(1)),remove(){nodes.delete(id);},replaceChildren(){},insertAdjacentElement(){},set innerHTML(v){this.markup=v;if(v.includes('id="fg-v2-chart"'))nodes.set('fg-v2-chart',elem('fg-v2-chart'));},get innerHTML(){return this.markup||'';}});
 const svg={replaceWith(box){nodes.set('fg-v2',box);}};
 nodes.set('sec-sentiment',{querySelector:()=>svg});nodes.set('crypto-etf-flow-chart',elem('crypto-etf-flow-chart'));
 const P={newPlot(h,data,layout,config){plots.push({id:typeof h==='string'?h:h.id,data,layout,config});return Promise.resolve();},relayout(){}};
@@ -31,8 +31,8 @@ vm.runInContext(html.slice(start,end),ctx);
  for(const id of ['sec-options','opt-gex-chart','opt-oi-chart','opt-term-chart'])nodes.set(id,elem(id));
  // Provider expiry/outage must not turn a presentation test into a global data gate.
  const expiry=days=>new Date(Date.now()+days*86400000).toISOString().slice(0,10);
- ctx.optionFixture={ticker:'TEST',spot:100,profiles:[{expiration:expiry(7),ivAtm:.8,maxPain:100,gammaFlip:99,callWallOi:102,putWallOi:98,strikeMap:[{strike:98,gex:-10,putOi:100},{strike:102,gex:15,callOi:150}]},{expiration:expiry(30),ivAtm:1.2}]};
- vm.runInContext('__drawOptionsCharts(optionFixture,optionFixture.profiles[0])',ctx);
+ ctx.optionFixture={ticker:'TEST',asOf:new Date().toISOString(),spot:100,profiles:[{expiration:expiry(7),ivAtm:.8,maxPain:100,gammaFlip:99,callWallOi:102,putWallOi:98,strikeMap:[{strike:98,gex:-10,putOi:100},{strike:102,gex:15,callOi:150}]},{expiration:expiry(30),ivAtm:1.2}]};
+ vm.runInContext("window.__optTicker='TEST'; __drawOptionsCharts(optionFixture,optionFixture.profiles[0])",ctx);
  await new Promise(setImmediate);
  const term=plots.find(p=>p.id==='opt-term-chart');assert(term);assert(term.data[0].y.every(v=>v>0&&v<500));
  assert.equal(term.data[0].y[0],.8,'Sub-3% IV must stay in percent units');
@@ -45,7 +45,7 @@ vm.runInContext(html.slice(start,end),ctx);
  const dark=elem('dark-test');dark.classList.contains=c=>c==='dp-chart-wrap';
  await ctx.__loadPlotly().then(p=>p.newPlot(dark,[{x:[1,2],y:[100,101]}],{height:520,xaxis:{},yaxis:{}},{}));
  assert.equal(plots.find(p=>p.id==='dark-test').layout.height,720);
- vm.runInContext('__drawOptionsCharts({ticker:"NOCHAIN",profiles:[]},{})',ctx);
+ vm.runInContext('window.__optTicker="NOCHAIN"; __drawOptionsCharts({ticker:"NOCHAIN",profiles:[]},{})',ctx);
  await new Promise(setImmediate);
  assert(!nodes.has('opt-gex-chart'));assert(!nodes.has('opt-oi-chart'));
  const options=vm.runInContext('renderOptionsSection()',ctx);

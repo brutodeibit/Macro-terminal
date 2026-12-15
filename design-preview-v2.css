@@ -32,6 +32,9 @@
 .macro-v2 body {
   --ink:var(--v2-ink); --panel:var(--v2-panel); --line:var(--v2-line);
   --accent:var(--v2-accent); --muted:var(--v2-muted); --panel-2:var(--v2-rail);
+  --ui-panel:var(--v2-panel); --ui-panel-alt:var(--v2-rail); --ui-border:var(--v2-line);
+  --ui-accent:var(--v2-accent); --ui-glow:color-mix(in srgb,var(--v2-glow) 56%,transparent);
+  --ui-text:var(--v2-ink); --ui-muted:var(--v2-muted); --ui-radius:var(--v2-radius);
   margin:0; min-width:320px; background:var(--v2-bg); color:var(--v2-ink);
   font-family:Inter,"Segoe UI",system-ui,sans-serif;
   scrollbar-color:var(--v2-line) var(--v2-bg);
@@ -157,3 +160,173 @@
 .macro-v2 .v2-command-results{display:grid;gap:4px;margin-top:12px;}
 .macro-v2 .v2-command-results button{text-align:left;padding:10px;border-radius:6px;background:var(--v2-rail);}
 .macro-v2 .v2-command-results button:hover{background:var(--v2-raised);}
+
+#sec-options .option-selectors > div, #sec-options .option-selectors label {min-width:0;max-width:100%}
+#sec-options .option-selectors select {max-width:100%;font-size:13px}
+#sec-options [data-option-level] dd:first-of-type {font-variant-numeric:tabular-nums}
+#sec-options [data-option-level="Gamma Flip"] dd:first-of-type {color:#ffd166}
+@media (max-width:640px) {
+  #sec-options .option-selectors label, #sec-options .option-selectors select {display:block;width:100%;margin:4px 0}
+  #sec-options .option-selectors > div {width:100%}
+  #sec-options article dl>div {min-width:0;overflow-wrap:anywhere}
+}
+
+/* Derivatives desk · the same five palettes, with three independent intensities. */
+.macro-v2[data-theme=mystic] {
+ --v2-bg:#090918;--v2-rail:#101027;--v2-panel:#17142c;--v2-raised:#241e43;--v2-line:#413662;
+ --v2-glow:#533499;--v2-accent:#c2a3ff;--v2-accent2:#70e1eb;--v2-muted:#b8b4d7
+}
+.macro-v2[data-theme=gold] {--v2-rail:#1b1612;--v2-panel:#231f1b;--v2-glow:#865620;--v2-accent:#ffd18b}
+.macro-v2[data-theme=carbon]{--v2-radius:6px;--v2-accent:#54ebcf;--v2-glow:#0f665c}
+.macro-v2:not([data-mode=ultra]) .desk-particles{display:none}
+.macro-v2[data-desk]:not([data-desk=""]) #topTabs{display:none}
+.macro-v2[data-desk]:not([data-desk=""]) .v2-header{margin-block:6px;min-height:0}
+.macro-v2[data-desk]:not([data-desk=""]) .v2-header :is(#countrySubtitle,.v2-kicker){display:none}
+.macro-v2[data-desk]:not([data-desk=""]) #countryTitle{font-size:17px;letter-spacing:.01em}
+.macro-v2[data-desk]:not([data-desk=""]) .v2-groups{margin-bottom:12px}
+.macro-v2 .desk{container-type:inline-size;display:flex;flex-direction:column;gap:12px;color:var(--v2-ink);font:13px/1.45 Inter,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+.macro-v2 .desk>*{margin:0!important;min-width:0}
+.desk :is(.desk-column,.desk-workspace,.desk-panel,.desk-pick,.desk-plot,.desk-kpis>*,.desk-head>*,.desk-kpis div){min-width:0}
+.desk .desk-head,.desk .desk-pick,.desk .desk-quote,.desk .desk-instruments,.desk .desk-nav,.desk .desk-windows,.desk .desk-layers,.desk .desk-controls,.desk .desk-description,.desk .option-selectors,.desk .option-selectors>div:last-child,.desk .option-workspace-tabs{
+ display:flex;align-items:center;gap:9px;flex-wrap:wrap
+}
+.desk .desk-head{position:relative;isolation:isolate;padding:12px 0;justify-content:space-between}
+.desk .desk-identity{margin-right:auto}
+.desk .desk-identity small,.desk .desk-kpi>span,.desk .desk-kpis dt{font-size:11px;letter-spacing:.065em;text-transform:uppercase;color:var(--v2-muted);font-weight:550}
+.desk .desk-identity small{font-size:10px;letter-spacing:.16em;color:var(--v2-accent)}
+.desk .desk-identity h2{font-weight:680;line-height:1.2;font-size:clamp(22px,3cqw,31px);letter-spacing:-.04em;margin:4px 0 0}
+.desk .desk-quote{font-size:21px;letter-spacing:-.03em}.desk .desk-quote b{font-size:15px;color:var(--v2-accent)}
+.desk :is(.desk-pick,.option-selectors,.desk-controls) select{padding:7px 9px;border-radius:7px;border:1px solid var(--v2-line);font-size:12px;max-width:min(100%,255px);text-overflow:ellipsis}
+.desk .desk-instruments button,.desk .desk-nav button,.desk .option-workspace-tabs button{
+ padding:8px 12px;border:1px solid transparent;border-radius:6px;color:var(--v2-muted);background:transparent;
+ cursor:pointer;font-size:13px;font-weight:550;line-height:1.35;transition:background var(--v2-speed),color var(--v2-speed),box-shadow var(--v2-speed)
+}
+.desk .desk-instruments button{background:var(--v2-rail);border-color:var(--v2-line);padding:6px 10px}
+.desk .desk-instruments button span{display:inline;margin-left:6px;color:var(--v2-muted)}
+.desk .desk-instruments button[aria-pressed=true]{border-color:var(--v2-accent);background:var(--v2-raised)}
+.desk :is(.option-workspace-tabs,.desk-nav){border-bottom:1px solid var(--v2-line);padding:0 0 3px;gap:3px}
+.desk .desk-windows{margin-left:auto;gap:2px}
+.desk :is(.desk-nav,.option-workspace-tabs) button[aria-pressed=true]{background:var(--v2-raised);color:var(--v2-accent);box-shadow:inset 0 -2px var(--v2-accent);border-radius:5px 5px 0 0}
+.desk :is(.desk-nav,.option-workspace-tabs,.desk-instruments) button:hover{background:var(--v2-raised);color:var(--v2-ink)}
+#mainDashboard .desk :is(.option-selectors,.desk-controls>.metric){background:none;border:0;padding:0;box-shadow:none}
+.desk .option-selectors>div:first-child{max-width:100%;font-size:12px}
+.desk .option-selectors>div:first-child p{display:inline;margin-left:8px;color:var(--v2-muted)}
+.desk .option-selectors label,.desk .desk-controls label{font-size:12px;color:var(--v2-muted);margin:0}
+.desk .desk-controls>details{flex-basis:100%}
+.desk .desk-description{font-size:12px;justify-content:space-between;gap:5px}
+.desk .desk-description p{margin:0;overflow-wrap:anywhere}
+.desk .desk-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+#mainDashboard .desk :is(.desk-kpis>div,.desk-panel,.desk-column>.metric){position:relative;padding:15px;border:1px solid var(--v2-line);border-radius:var(--v2-radius);background:var(--v2-panel);box-shadow:var(--v2-shadow)}
+#mainDashboard .desk .desk-kpis>div{border-radius:10px;padding:13px;overflow-wrap:anywhere;transition:transform var(--v2-speed),border-color var(--v2-speed)}
+#mainDashboard .desk .desk-kpis>div>div{border:none;background:none;padding:0}
+#mainDashboard .desk .desk-kpis :is(dd:first-of-type,strong){display:block;font-size:clamp(18px,1.9cqw,25px);font-weight:670;letter-spacing:-.035em;color:var(--reading);line-height:1.26;margin:5px 0}
+#mainDashboard .desk .desk-kpis :is(dd+dd,small,.desk-note){font-size:11.5px;line-height:1.4;color:var(--v2-muted);margin:3px 0}
+#mainDashboard .desk .desk-kpis :is(.desk-walls,.desk-range)>div:last-child{padding-top:6px}
+#mainDashboard .desk .desk-kpis :is(.desk-walls,.desk-range)>div:last-child :is(dt,dd){display:inline;margin-right:5px;font-size:12px}
+#mainDashboard .desk .desk-kpis .desk-walls dd+dd{display:none}
+#mainDashboard .desk .desk-kpis .desk-walls>div:last-child dd:first-of-type{font-size:17px}
+.desk .v2-level button{padding:1px 5px;font-size:10px}
+.desk .v2-level-meta:empty{display:none}
+.desk .desk-workspace{display:grid;grid-template-columns:minmax(0,1.92fr) minmax(290px,1fr);align-items:start;gap:14px}
+.desk .desk-column{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.desk .desk-panel h3,.desk article h2{font-size:15px;font-weight:650;letter-spacing:-.02em;margin:0 0 6px}
+.desk .desk-note,.desk .desk-panel details,.desk .desk-column article p{color:var(--v2-muted);font-size:12px;margin:6px 0;overflow-wrap:anywhere}
+.desk .desk-list>div,.desk .desk-meter{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;font-size:12px;border-bottom:1px solid var(--v2-line)}
+.desk .desk-list dd{margin:0;font-weight:600}.desk .desk-list dt,.desk .desk-meter span{color:var(--v2-muted)}
+.desk .desk-track{height:6px;flex:1;background:var(--v2-line);border-radius:4px}
+.desk .desk-track i{height:100%;display:block;border-radius:inherit}
+.desk .desk-panel table{width:100%;font-size:12px;border-collapse:collapse}
+.desk .desk-panel :is(th,td){padding:8px 4px;border-bottom:1px solid var(--v2-line)}
+.desk .desk-panel th{font-weight:550;color:var(--v2-muted)}
+.desk .desk-layers{margin:10px 0}
+.desk .desk-layers input,.desk input[type=checkbox]{accent-color:var(--v2-accent)}
+.desk .desk-plot,.desk .js-plotly-plot{max-width:100%;min-width:0}
+#mainDashboard .desk .dp-chart-wrap{min-height:0!important;overflow:hidden}
+.desk :is(.option-expiry-table,.desk-panel table) tr:hover{background:var(--v2-raised)}
+.desk .option-expiry-table thead th{position:sticky;top:0;background:var(--v2-rail);z-index:1}
+.desk #opt-price-levels .mini-pill{font-size:11.5px;padding:5px 7px}
+.desk .desk-hud{display:none}
+.macro-v2:not([data-mode=ultra]) .desk-particles{display:none}
+.macro-v2:not([data-mode=essential]) #mainDashboard .desk :is(.desk-kpis>div,.desk-panel){
+ background:linear-gradient(140deg,color-mix(in srgb,var(--v2-raised) 55%,var(--v2-panel)),var(--v2-panel) 65%)
+}
+.macro-v2[data-mode=ultra] .desk .desk-head{overflow:hidden;padding:18px 14px;border:1px solid var(--v2-line);border-radius:var(--v2-radius);background:radial-gradient(ellipse at 42% 100%,var(--v2-glow),transparent 68%),var(--v2-rail)}
+.macro-v2[data-mode=ultra] .desk-hud{display:block;position:absolute;inset:0;z-index:-1;pointer-events:none;color:var(--v2-accent);opacity:.28;background:linear-gradient(var(--v2-line) 1px,transparent 1px),linear-gradient(90deg,var(--v2-line) 1px,transparent 1px);background-size:22px 22px}
+.desk-hud i{position:absolute;top:50%;left:44%;width:112px;aspect-ratio:1;border:1px dashed currentColor;border-radius:50%;transform:translate(-50%,-50%)}
+.desk-hud i:nth-child(2){width:82px;border-style:solid;box-shadow:0 0 20px var(--v2-accent)}
+.desk-hud i:last-child{width:34px;border-radius:0;transform:translate(-50%,-50%) rotate(45deg);border-style:solid}
+.macro-v2[data-theme=gold] .desk-hud i:last-child{clip-path:polygon(0 0,100% 0,0 100%);background:currentColor}
+.macro-v2[data-theme=carbon] .desk-hud i{border-radius:12%}
+.macro-v2[data-theme=graphite] .desk-hud i{border-style:double;border-width:3px}
+.macro-v2[data-mode=ultra] .desk :is(.desk-kpis>div,.desk-panel)::before{
+ content:"";position:absolute;pointer-events:none;inset:0;border-radius:inherit;opacity:.6;
+ background:linear-gradient(currentColor,currentColor) left top/20px 2px,linear-gradient(currentColor,currentColor) left top/2px 20px,linear-gradient(currentColor,currentColor) right bottom/20px 2px,linear-gradient(currentColor,currentColor) right bottom/2px 20px;background-repeat:no-repeat;color:var(--v2-accent)
+}
+@media(min-width:768px) and (prefers-reduced-motion:no-preference){
+ .macro-v2:not([data-mode=essential]) #mainDashboard .desk .desk-kpis>div:hover{border-color:var(--v2-accent);transform:translateY(-2px)}
+ .macro-v2[data-mode=ultra] .desk-hud i:first-child{animation:desk-rings 18s linear infinite}
+ .macro-v2[data-mode=ultra][data-particles=on] .desk-hud::after{content:"";position:absolute;inset:-40px;background:radial-gradient(circle,currentColor 1.4px,transparent 1.8px) 0 0/79px 43px,radial-gradient(circle,currentColor 1px,transparent 1.5px) 14px 28px/51px 67px;animation:desk-drift 9s linear infinite alternate}
+ .macro-v2.desk-paused .desk-hud *,.macro-v2.desk-paused .desk-hud::after{animation-play-state:paused!important}
+}
+@keyframes desk-rings{to{transform:translate(-50%,-50%) rotate(1turn)}}
+@keyframes desk-drift{to{transform:translate(28px,-28px)}}
+@container(max-width:980px){
+ .desk .desk-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .desk .desk-workspace{grid-template-columns:minmax(0,1fr)}
+}
+@container(max-width:620px){
+ .desk .desk-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .desk .desk-pick{width:100%}.desk .desk-pick select{flex:1;min-width:0}
+ .desk .desk-head{gap:7px}.desk .desk-quote{font-size:18px}
+ .desk .desk-nav button,.desk .option-workspace-tabs button{font-size:12px;padding:8px}
+ .desk .desk-windows{margin:4px 0}
+ #mainDashboard .desk :is(.desk-kpis>div,.desk-panel,.desk-column>.metric){padding:11px}
+ .desk .desk-controls>*{min-width:0;max-width:100%;flex-wrap:wrap}
+ .desk .desk-controls select,.desk .desk-controls label{max-width:100%}
+ .desk .desk-controls details div{display:grid;grid-template-columns:minmax(0,1fr)}
+ .desk .desk-panel{overflow-x:auto}
+ .desk .desk-plot{width:100%}
+}
+
+/* Keep the dashboard usable if the utility stylesheet is slow to arrive. */
+.macro-v2 body{display:flex;min-height:100vh;overflow:hidden}
+.macro-v2 main{flex:1;min-width:0;height:100vh;overflow:auto}
+.macro-v2 .sidebar{flex-shrink:0}
+.macro-v2 .desk *{box-sizing:border-box}
+.macro-v2 .desk .desk-list dd{text-align:right}
+.macro-v2 .desk :is(.desk-column,.desk-panel) details{overflow:auto}
+.macro-v2 .desk .desk-panel table{white-space:nowrap}
+.macro-v2 .desk .option-workspace-tabs{background:none;border:0;border-bottom:1px solid var(--v2-line);border-radius:0}
+.macro-v2 .desk .option-workspace-tabs button{min-height:36px}
+.macro-v2 .desk .desk-layers label{cursor:pointer}
+.macro-v2 .desk .desk-layers input{vertical-align:middle}
+.macro-v2 .desk .desk-pick .mini-pill{font-size:12px}
+#mainDashboard .desk .desk-kpis .desk-range>div:last-child dd+dd{display:none}
+#mainDashboard .desk .desk-walls>div:last-child dt{display:block}
+#mainDashboard .desk .desk-kpis .desk-walls>div{display:grid;grid-template-columns:1fr auto;align-items:center}
+#mainDashboard .desk .desk-kpis .desk-walls dt{grid-column:1/-1}
+#mainDashboard .desk .desk-kpis .desk-walls button{margin:0}
+#mainDashboard .desk .desk-kpis .desk-walls>div:last-child{padding-top:2px}
+#mainDashboard .desk .desk-kpis .desk-walls dd:first-of-type{font-size:17px}
+@media(max-width:767px){
+ .macro-v2 .sidebar{display:none}
+ .macro-v2[data-desk]:not([data-desk=""]) .v2-groups{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-bottom:0}
+ .macro-v2[data-desk]:not([data-desk=""]) .v2-groups button{font-size:11px;padding:7px 2px;white-space:normal}
+ .macro-v2[data-desk]:not([data-desk=""]) #countryTitle{display:none}
+ .macro-v2 .desk .desk-instruments button{font-size:11px}
+ .macro-v2 .desk .desk-pick select{font-size:12px}
+ .macro-v2 .desk .option-workspace-tabs{display:grid;grid-template-columns:1fr 1fr}
+ .macro-v2 .desk .desk-kpis>div{min-width:0;overflow-wrap:anywhere}
+ .macro-v2 .desk .desk-layers{font-size:11px}
+ .macro-v2 .desk .desk-head{padding-inline:6px}
+ .macro-v2 .desk .desk-controls select{max-width:100%}
+}
+
+.desk .desk-workspace:is([data-view=volatility],[data-view=stats]){grid-template-columns:repeat(2,minmax(0,1fr))}
+.desk .desk-filters{margin-left:auto;color:var(--v2-muted)}
+.desk .desk-filters[open]{margin:0;width:100%}
+.desk .desk-filters summary{cursor:pointer;color:var(--v2-accent)}
+#mainDashboard .desk .desk-controls .desk-filters{flex-basis:auto}
+@container(max-width:850px){
+ .desk .desk-workspace:is([data-view=volatility],[data-view=stats]){grid-template-columns:minmax(0,1fr)}
+}
