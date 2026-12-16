@@ -422,20 +422,33 @@ function optionObservedVolatility(m,p){
  }
  const current=(prices['1h']?.candles||[]).filter(row=>Number.isFinite(row.close)&&row.close>0&&row.ts*1000>asOf)
   .sort((a,b)=>b.ts-a.ts)[0];
- const anchor=p.expectedRanges?.horizons.find(row=>row.horizon==='1D');
+ const expected=optionExpectedRanges(m,p);
+ const anchor=expected?.horizons?.find(row=>row.horizon==='1D');
  if(!current||!anchor||Date.now()-current.ts*1000>6*3600000)return comparison;
  const vol=anchor.ivPct/100;
  const move=current.close*vol/Math.sqrt(anchor.annualPeriods);
  return comparison+'<p class="text-xs mt-2">Rango 1σ recalculado con la última vela: '+fmtNum(current.close-move,2)+' — '+fmtNum(current.close+move,2)+
-  ' · '+new Date(current.ts*1000).toISOString()+' · IV de la captura '+esc(p.expectedRanges.asOf)+'.</p>';
+  ' · '+new Date(current.ts*1000).toISOString()+' · IV de la captura '+esc(expected.asOf)+'.</p>';
+}
+
+function optionExpectedRanges(m,p){
+ const original=p.expectedRanges;
+ if(original?.horizons?.some(row=>row.horizon==='1D'&&row.bands?.some(b=>b.sigma===1&&Number.isFinite(b.move)&&b.move>0)))return original;
+ const reference=p.underlyingClose??p.spot,iv=p.ivAtm??p.atmIV;
+ const asOf=p.valuationAt||p.observedAt;
+ if(!Number.isFinite(reference)||reference<=0||!Number.isFinite(iv)||iv<=0||iv>=500||!asOf||!Number.isFinite(Date.parse(asOf))||!p.expiration||!Number.isFinite(Date.parse(p.expiration))||String(p.expiration).slice(0,10)<String(asOf).slice(0,10))return original;
+ const annualPeriods=['BTC','ETH'].includes(m.ticker)?365:252;
+ const move=reference*iv/100/Math.sqrt(annualPeriods);
+ const daily={horizon:'1D',ivPct:iv,ivBasis:'selected_expiry_proxy',ivExpiries:[p.expiration],annualPeriods,bands:[1,2,3].map(sigma=>({sigma,move:move*sigma,movePct:move*sigma/reference*100,lower:reference-move*sigma,upper:reference+move*sigma}))};
+ return {reference,asOf,source:p.source||m.source||'Cadena seleccionada',anchor:'profile_snapshot',horizons:[daily]};
 }
 
 function optionQuantPanel(m, p) {
- const range=p.expectedRanges, straddle=p.atmStraddle;
+ const range=optionExpectedRanges(m,p), straddle=p.atmStraddle;
  const number=Number.isFinite;
  const spot=range?.reference??p.underlyingClose??p.spot??m.spot;
- const daily=range?.horizons.find(row=>row.horizon==='1D');
- const band=daily?.bands.find(value=>value.sigma===1);
+ const daily=range?.horizons?.find(row=>row.horizon==='1D');
+ const band=daily?.bands?.find(value=>value.sigma===1);
  const net=p.gammaNet;
  const regime=number(net)?(net<0?'Negativo':net>0?'Positivo':'Equilibrado'):'Sin dato';
  const tone=number(net)?(net<0?'text-rose-300':net>0?'text-emerald-300':''):'';
@@ -480,7 +493,7 @@ function optionQuantPanel(m, p) {
   'La gamma negativa puede amplificar movimientos en ambos sentidos si la cobertura del modelo representa el flujo real.':
   net>0&&number(net)?'La cobertura asociada a gamma positiva puede amortiguar movimientos si predomina ese flujo.':'El régimen gamma queda pendiente de una estimación con cobertura suficiente.';
  const guidance='<p class="mt-3 text-xs text-gray-400">'+interpretation+' El rango usa IV y plazo. El múltiplo indica la distancia del nivel respecto al movimiento de 1σ, sin incorporar el GEX al cálculo.</p>';
- const table=range?'<div class="overflow-x-auto mt-3"><table class="w-full text-xs"><thead><tr><th>Horizonte</th><th>IV utilizada</th><th>1σ</th><th>2σ</th><th>3σ</th></tr></thead><tbody>'+
+ const table=range?.horizons?.length?'<div class="overflow-x-auto mt-3"><table class="w-full text-xs"><thead><tr><th>Horizonte</th><th>IV utilizada</th><th>1σ</th><th>2σ</th><th>3σ</th></tr></thead><tbody>'+
   range.horizons.map(row=>'<tr><th scope="row" class="py-2">'+esc(row.horizon)+'</th><td>'+fmtNum(row.ivPct,2)+' % · '+esc(methods[row.ivBasis]||row.ivBasis)+'<br>'+esc(row.ivExpiries.join(' / '))+'</td>'+
   row.bands.map(b=>'<td class="py-2 px-2 whitespace-nowrap">'+fmtNum(b.lower,2)+' — '+fmtNum(b.upper,2)+'<br>±'+fmtNum(b.move,2)+' / '+fmtNum(b.movePct,2)+' %</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+
   '<p class="text-xs mt-2">Referencia '+fmtNum(range.reference,2)+' · '+esc(range.asOf)+' · '+esc(range.source)+' · '+(p.referencePriceObservedAt?'cierre de referencia':range.anchor==='settlement_snapshot'?'cierre de liquidación':'estimación de la captura')+'. '+(range.horizons[0]?.annualPeriods===365?'1/7/30 días naturales.':'1/5/21 sesiones, base 252.')+' Vencimiento en ACT/365. Las bandas aritméticas son escenarios de IV.</p>':'<p class="text-xs mt-2">Rangos por IV pendientes de una captura con precio, volatilidad y vencimiento compatibles.</p>';
