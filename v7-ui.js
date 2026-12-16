@@ -434,8 +434,8 @@ function optionObservedVolatility(m,p){
 function optionExpectedRanges(m,p){
  const original=p.expectedRanges;
  if(original?.horizons?.some(row=>row.horizon==='1D'&&row.bands?.some(b=>b.sigma===1&&Number.isFinite(b.move)&&b.move>0)))return original;
- const reference=p.underlyingClose??p.spot,iv=p.ivAtm??p.atmIV;
- const asOf=p.valuationAt||p.observedAt;
+ const reference=p.underlyingClose??p.spot??m.spot,iv=p.ivAtm??p.atmIV;
+ const asOf=p.valuationAt||p.observedAt||p.referencePriceObservedAt||m.asOf;
  if(!Number.isFinite(reference)||reference<=0||!Number.isFinite(iv)||iv<=0||iv>=500||!asOf||!Number.isFinite(Date.parse(asOf))||!p.expiration||!Number.isFinite(Date.parse(p.expiration))||String(p.expiration).slice(0,10)<String(asOf).slice(0,10))return original;
  const annualPeriods=['BTC','ETH'].includes(m.ticker)?365:252;
  const move=reference*iv/100/Math.sqrt(annualPeriods);
@@ -457,7 +457,7 @@ function optionQuantPanel(m, p) {
  const ivDescription=(p.ivAtmMethod||'').split(' + ').filter(Boolean).map(method=>ivMethodLabels[method]||method).join(' · ');
  const methods={exact:'IV del vencimiento',total_variance_interpolation:'IV por interpolación de varianza',selected_expiry_proxy:'IV del vencimiento como aproximación'};
  const rangeValue=band?'±'+fmtNum(band.move,2)+' · '+fmtNum(band.movePct,2)+' %':'—';
- const rangeDetail=band?fmtNum(band.lower,2)+' a '+fmtNum(band.upper,2)+' · '+methods[daily.ivBasis]:'IV y referencia compatibles pendientes';
+ const rangeDetail=band?fmtNum(band.lower,2)+' a '+fmtNum(band.upper,2)+' · '+(methods[daily.ivBasis]||daily.ivBasis)+' · IV / √'+daily.annualPeriods:'IV y referencia compatibles pendientes';
  const stat=(title,value,detail='',color='',level=null)=>'<div class="rounded-lg border border-slate-700/70 p-3"'+
   (level!==null?' data-option-level="'+esc(title)+'" data-option-value="'+level+'"':'')+'><dt class="text-xs text-gray-400">'+title+'</dt><dd class="mt-1 text-lg font-bold tabular-nums '+color+'">'+value+'</dd>'+(detail?'<dd class="mt-1 text-xs text-gray-400">'+detail+'</dd>':'')+'</div>';
  const priceLevel=(label,value,fallback='')=>{
