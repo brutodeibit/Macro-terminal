@@ -1581,11 +1581,12 @@ function renderOptionsSection(){
  const profilesHtml=hasChain?(dataView?optionExpiryTable(raw,m):''):'<div class="metric rounded-xl p-4"><b class="text-sm">Cadena de '+esc(selected)+'</b><p class="text-xs mt-2">'+esc(m.method||'Sin cadena disponible en esta captura.')+'</p>'+(chainProxy?'<p class="text-xs mt-2">Vehículo relacionado: '+esc(chainProxy)+' · consultar su cadena por separado.</p>':'')+'</div>';
  const flow=(o.flow||[]).filter(x=>x&&(!selected||x.symbol===selected)).slice(0,12);
  const flowHtml=flow.length?'<div class="metric rounded-xl p-4"><div class="flex items-center justify-between"><b class="text-sm text-white">OPTIONS FLOW · ACTIVIDAD DESTACADA</b><span class="mini-pill">Cboe delayed</span></div><div class="overflow-x-auto mt-3"><table class="w-full min-w-[720px] text-xs"><thead><tr class="text-[9px] text-gray-500 uppercase border-b border-gray-800"><th class="text-left py-2">Tipo</th><th class="text-right">Strike</th><th class="text-right">Expiry</th><th class="text-right">Premium</th><th class="text-right">Vol</th><th class="text-right">OI</th><th class="text-right">Delta</th><th class="text-left pl-3">Lectura</th></tr></thead><tbody>'+flow.map(x=>'<tr class="border-b border-gray-900/70"><td class="py-2">'+esc((x.type||'').toUpperCase())+' · '+esc(x.side||'—')+'</td><td class="text-right">'+fmtNum(x.strike,2)+'</td><td class="text-right">'+esc(x.expiry||'—')+'</td><td class="text-right">'+fmtCompactMoney(x.premium)+'</td><td class="text-right">'+fmtNum(x.volume,0)+'</td><td class="text-right">'+fmtNum(x.openInterest,0)+'</td><td class="text-right">'+fmtNum(x.delta,3)+'</td><td class="pl-3">'+esc(x.flowType||'activity')+'</td></tr>').join('')+'</tbody></table></div><p class="text-[9px] text-gray-600 mt-2">El sentido buy/sell y el sentimiento son inferidos por la fuente; no equivalen a intención confirmada del operador.</p></div>':'';
- const refs=familyItems.map(x=>'<button onclick="window.__optTicker=\''+esc(x.code)+'\';renderContent()" class="text-left rounded-lg border '+(x.code===selected?'border-blue-400/70 bg-blue-400/10':'border-gray-800 bg-gray-950/40')+' p-3"><b class="text-xs text-white">'+esc(x.code)+'</b><span class="block text-[9px] text-gray-500 mt-1">'+esc(x.kind==='future'?'Futuro':x.kind==='index'?'Índice':x.kind==='etf'?'ETF':x.kind==='option_index'?'Opciones índice':'Referencia')+'</span></button>').join('');
+ const instrumentNote=selected==='DJX'?'<p class="text-xs text-gray-400 mt-3">DJIA (^DJI) · índice de referencia. Los contratos DJX/DJXW usan 1/100 del DJIA. DIA es un ETF con su propia cadena.</p>':'';
+ const refs=familyItems.map(x=>'<button onclick="window.__optTicker=\''+esc(x.code)+'\';renderContent()" class="text-left rounded-lg border '+(x.code===selected?'border-blue-400/70 bg-blue-400/10':'border-gray-800 bg-gray-950/40')+' p-3"><b class="text-xs text-white">'+esc(x.code)+'</b><span class="block text-[9px] text-gray-500 mt-1">'+esc(x.kind==='future'?'Futuro':x.kind==='index'?'Índice':x.kind==='etf'?'ETF':(x.kind==='option_index'||x.kind==='index_option')?'Opciones del índice':'Referencia')+'</span></button>').join('');
  const quickCrypto=['IBIT','BTC','ETH'].map(code=>{const q=catalog.find(z=>z.code===code);return q?'<button onclick="window.__optTicker=\''+code+'\';window.__optFamily=\''+esc(q.family)+'\';renderContent()" class="rounded-lg border px-3 py-2 text-left '+(selected===code?'border-blue-400 bg-blue-400/15':'border-gray-700 bg-gray-950/40')+'"><b class="text-xs text-white">'+code+'</b><span class="block text-[9px] text-gray-400">'+esc(q.label)+(code==='IBIT'?' · ETF referencia':' · opciones nativas')+'</span></button>':'';}).join('');
  const btcLayers=(selected==='BTC'||selected==='ETH')&&m.cryptoPerspective?'<div class="grid grid-cols-1 lg:grid-cols-3 gap-4"><div class="metric rounded-xl p-4"><div class="text-[10px] uppercase text-gray-500">'+esc(selected)+' · CME</div><b class="text-sm text-white block mt-1">Capa institucional de futuros</b><p class="text-xs text-gray-500 mt-2">'+esc(m.layers?.cme?.status||'Último dato público disponible si CME devuelve cadena.')+'</p></div><div class="metric rounded-xl p-4"><div class="text-[10px] uppercase text-gray-500">'+esc(selected)+' · SPOT ETF</div><b class="text-sm text-white block mt-1">Flujo agregado · todos los emisores</b><p class="text-xs text-gray-500 mt-2">'+(m.layers?.spotEtfFlows?('1D '+fmtNum(m.layers.spotEtfFlows.netFlow1d,1)+' M$ · 5D '+fmtNum(m.layers.spotEtfFlows.netFlow5d,1)+' M$ · 21D '+fmtNum(m.layers.spotEtfFlows.netFlow21d,1)+' M$ · fecha '+esc(m.layers.spotEtfFlows.asOf||'—')):'Último flujo disponible no recuperado')+'</p><p class="text-[9px] text-gray-600 mt-2">Fuente: Farside · suma de la columna Total de los emisores publicados.</p></div><div class="metric rounded-xl p-4"><div class="text-[10px] uppercase text-gray-500">'+esc(selected)+' · DERIBIT</div><b class="text-sm text-white block mt-1">Cadena cripto nativa</b><p class="text-xs text-gray-500 mt-2">OI, IV y Greeks de opciones nativas. CME y ETF permanecen separados.</p></div></div>':'';
  return '<section id="sec-options" class="space-y-4"><div class="glass rounded-2xl p-5"><h2 class="text-lg font-bold text-white">Instrumento y proveedor</h2><div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-4"><select onchange="window.__optFamily=this.value;const x=optionsDisplayCatalog(macroDatabase.__options||{}).find(z=>z.family===this.value);if(this.value.indexOf(String.fromCharCode(95))!==0)window.__optTicker=x?.code||window.__optTicker;renderContent()" class="bg-gray-900 border border-gray-700 text-white rounded-lg px-3 py-2">'+familySelect+'</select><select onchange="window.__optTicker=this.value;renderContent()" class="bg-gray-900 border border-gray-700 text-white rounded-lg px-3 py-2">' +instSelect+'</select></div>'+optionSourceSelector(raw,m)+'</div>'+optionWorkspaceTabs()+
-  '<div class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2">'+refs+'</div>'+
+  '<div class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2">'+refs+'</div>'+instrumentNote+
   (['BTC','ETH','IBIT'].includes(selected)?'<div class="metric rounded-xl p-3"><div class="grid grid-cols-1 sm:grid-cols-3 gap-2">'+quickCrypto+'</div></div>':'')+
   (dataView?btcLayers+optionAggregateCard(m)+optionAlternateMetrics(raw,m,p)+profilesHtml:profilesHtml)+
   (optionWorkspaceView()==='exposure'?optionAggregateCard(m)+flowHtml:'')+
@@ -1690,18 +1691,57 @@ function __drawOptionsCharts(m,p){
    const key=[m.ticker,m.source,optionProfileKey(p||{}),priceFrame,id].join(':');
    const saved=(window.__optZoom??={});
    if(['opt-gex-chart','opt-oi-chart'].includes(id)&&window.__optStrikeRange!=='all'&&spot>0&&raw.some(x=>Math.abs(x.strike/spot-1)<=.1)){layout.xaxis={...layout.xaxis,range:[spot*.9,spot*1.1],autorange:false};layout.yaxis={...layout.yaxis,autorange:true};const visible=data.flatMap(t=>(t.y||[]).filter((v,i)=>Number.isFinite(v)&&t.x[i]>=spot*.9&&t.x[i]<=spot*1.1));if(visible.length){const lo=Math.min(0,...visible),hi=Math.max(0,...visible),pad=(hi-lo)*.08||1;layout.yaxis.range=[lo-pad,hi+pad];layout.yaxis.autorange=false;}}
-   if(saved[key]&&layout.xaxis)layout.xaxis={...layout.xaxis,range:saved[key],autorange:false};
-   P.newPlot(id,data,layout,cfg).then(plot=>plot?.on?.('plotly_relayout',change=>{
-    if(change['xaxis.autorange'])delete saved[key];
-    else if(change['xaxis.range[0]']!==undefined&&change['xaxis.range[1]']!==undefined)
-      saved[key]=[change['xaxis.range[0]'],change['xaxis.range[1]']];
-   }));
+   const axes=['xaxis','yaxis'];
+   const defaults=Object.fromEntries(axes.map(axis=>[axis,{...layout[axis]}]));
+   for(const axis of axes){
+    const stored=saved[key]?.[axis];
+    layout[axis]={...layout[axis],fixedrange:false,...(stored?{range:stored,autorange:false}:{})};
+   }
+   P.newPlot(id,data,layout,cfg).then(plot=>{
+    plot?.on?.('plotly_relayout',change=>{
+     for(const axis of axes){
+      const live=plot._fullLayout?.[axis]?.range;
+      const touched=change[axis+'.range']||change[axis+'.range[0]']!==undefined||change[axis+'.range[1]']!==undefined;
+      if(change[axis+'.autorange']===true)delete (saved[key]||{})[axis];
+      else if(touched&&live?.length===2)(saved[key]??={})[axis]=[...live];
+     }
+    });
+    if(!['opt-price-plot','opt-oi-chart','opt-gex-chart','opt-heatmap'].includes(id)||!plot?._fullLayout||!plot.isConnected)return;
+    const toolbar=document.createElement('div');
+    toolbar.className='flex flex-wrap gap-2 my-2 text-xs';
+    toolbar.setAttribute('aria-label','Escala del gráfico');
+    const button=(label,action)=>{
+     const b=document.createElement('button');b.type='button';b.className='mini-pill';b.textContent=label;b.onclick=action;toolbar.append(b);
+    };
+    for(const axis of axes){
+     const horizontal=axis==='xaxis'?'X':'Y';
+     for(const [sign,factor] of [['+',.8],['−',1.25]])button(horizontal+sign,()=>{
+      const active=plot._fullLayout[axis],range=active?.range;
+      if(range?.length!==2)return;
+      const date=active.type==='date';
+      const numbers=range.map(v=>date?Date.parse(String(v).replace(' ','T')+(String(v).includes('Z')?'':'Z')):Number(v));
+      if(!numbers.every(Number.isFinite))return;
+      const center=(numbers[0]+numbers[1])/2;
+      const next=numbers.map(v=>center+(v-center)*factor).map(v=>date?new Date(v).toISOString():v);
+      P.relayout(plot,{[axis+'.range']:next,[axis+'.autorange']:false});
+     });
+    }
+    button('Restablecer escala',()=>{
+     const changes={};
+     for(const axis of axes){
+      changes[axis+'.autorange']=defaults[axis].range?false:(defaults[axis].autorange??true);
+      if(defaults[axis].range)changes[axis+'.range']=defaults[axis].range;
+     }
+     P.relayout(plot,changes).then(()=>{delete saved[key];});
+    });
+    plot.insertAdjacentElement('beforebegin',toolbar);
+   });
   };
   const spot=__optNum(p?.underlyingClose??p?.spot??m.spot),flip=__optNum(p?.gammaFlip??p?.zeroGamma),pain=__optNum(p?.maxPain),callWall=__optNum(p?.callWallOi??p?.callWall),putWall=__optNum(p?.putWallOi??p?.putWall);
   const range=typeof optionExpectedRanges==='function'?optionExpectedRanges(m,p):p.expectedRanges;
   const band=range?.horizons?.find(row=>row.horizon==='1D')?.bands?.find(row=>row.sigma===1);
   const levelVisible=label=>!(window.__optHiddenLevels||[]).includes(label);
-  const allLevels=[[spot,'Referencia','#e2e8f0'],[flip,'Gamma Flip','#fbbf24'],[pain,'Max Pain','#c4b5fd'],
+  const allLevels=[[spot,m.ticker==='DJX'?'DJIA ÷ 100':'Referencia','#e2e8f0'],[flip,'Gamma Flip','#fbbf24'],[pain,'Max Pain','#c4b5fd'],
    [callWall,'Call Wall','#34d399'],[putWall,'Put Wall','#fb7185'],[band?.upper,'Rango +1σ','#38bdf8'],[band?.lower,'Rango −1σ','#38bdf8']]
    .filter(([value])=>Number.isFinite(value)&&value>0);
   if(priceEl&&priceCandles.length>=5){
@@ -1753,14 +1793,16 @@ function __drawOptionsCharts(m,p){
    const showVol=window.__optContractMetric==='volume',metricLabel=showVol?'Volumen':'OI';
    if(showVol&&!raw.some(x=>x.callVolume!==null||x.putVolume!==null))empty('opt-oi-chart','Volumen por strike no disponible para esta muestra.');
    else if(!showVol&&!raw.some(x=>x.callOi!==null||x.putOi!==null))empty('opt-oi-chart','Interés abierto por strike no reportado.');
-   else draw('opt-oi-chart',[{x:raw.map(x=>x.strike),y:raw.map(x=>showVol?x.callVolume:x.callOi),type:'bar',name:'Call '+metricLabel,marker:{color:'#34d399'},hovertemplate:'Strike %{x}<br>Call '+metricLabel+' %{y:,.0f}<extra></extra>'},{x:raw.map(x=>x.strike),y:raw.map(x=>showVol?x.putVolume:x.putOi),type:'bar',name:'Put '+metricLabel,marker:{color:'#fb7185',line:{color:'#fda4af',width:1}},hovertemplate:'Strike %{x}<br>Put '+metricLabel+' %{y:,.0f}<extra></extra>'}],{paper_bgcolor:'transparent',plot_bgcolor:'transparent',font:{color:'#cbd5e1',size:11},margin:{l:65,r:24,t:95,b:65},shapes,annotations:anns,title:{text:showVol?'Volumen por strike':'Open interest por strike',font:{size:13,color:'#f1f5f9'}},xaxis:{title:'Strike',gridcolor:'#334155'},yaxis:{title:showVol?'Contratos negociados':'Contratos OI',gridcolor:'#334155',separatethousands:true},barmode:'group',bargap:0.16,hovermode:'x unified'});
+   else draw('opt-oi-chart',[{x:raw.map(x=>x.strike),y:raw.map(x=>showVol?x.callVolume:x.callOi),type:'bar',name:'Call '+metricLabel,marker:{color:'#38bdf8'},hovertemplate:'Strike %{x}<br>Call '+metricLabel+' %{y:,.0f}<extra></extra>'},{x:raw.map(x=>x.strike),y:raw.map(x=>showVol?x.putVolume:x.putOi),type:'bar',name:'Put '+metricLabel,marker:{color:'#f59e0b',line:{color:'#fcd34d',width:1}},hovertemplate:'Strike %{x}<br>Put '+metricLabel+' %{y:,.0f}<extra></extra>'}],{paper_bgcolor:'transparent',plot_bgcolor:'transparent',font:{color:'#cbd5e1',size:11},margin:{l:65,r:24,t:95,b:65},shapes,annotations:anns,title:{text:showVol?'Volumen por strike':'Open interest por strike',font:{size:13,color:'#f1f5f9'}},xaxis:{title:'Strike',gridcolor:'#334155'},yaxis:{title:showVol?'Contratos negociados':'Contratos OI',gridcolor:'#334155',separatethousands:true},barmode:'group',bargap:0.16,hovermode:'x unified'});
   }else{
    document.getElementById('opt-gex-chart')?.remove();
    document.getElementById('opt-oi-chart')?.remove();
   }
-  const sameSurface=optionsUsableProfiles(m).filter(q=>q.strikeMap?.length&&q.contractCode===p.contractCode
+  const sameSurface=optionsAllProfiles(m).filter(q=>q.strikeMap?.length&&q.contractCode===p.contractCode
     &&(q.source||m.source)===(p.source||m.source)&&optionObservationDay(m,q)===optionObservationDay(m,p));
   if(document.getElementById('opt-heatmap')){
+   const mapHelp='Horizonte en filas y strike en columnas. La línea punteada marca el precio de referencia. Una celda vacía indica que falta dato; un cero informado sí aparece en el mapa.';
+   const labels={oi:'OI · contratos abiertos',volume:'Volumen · contratos negociados',gex:'GEX modelado por strike'};
    const metric=window.__optStrikeMetric||'oi';
    const merged=entry=>metric==='gex'?entry.gex:metric==='volume'?
     (Number.isFinite(entry.callVolume)&&Number.isFinite(entry.putVolume)?entry.callVolume+entry.putVolume:null):
@@ -1768,19 +1810,24 @@ function __drawOptionsCharts(m,p){
    const dated=sameSurface.map(q=>({expiration:q.expiration,points:new Map(q.strikeMap.map(x=>[x.strike,merged(x)]))}))
     .filter(q=>[...q.points.values()].some(Number.isFinite));
    const strikes=[...new Set(dated.flatMap(row=>[...row.points.keys()]))].sort((a,b)=>a-b);
-   if(dated.length>=2&&strikes.length){
+   if(dated.length&&strikes.length){
+    const units=metric==='gex'?(p.gexUnit||'exposición por 1%'):'contratos';
+    const maxGex=metric==='gex'?Math.max(1,...dated.flatMap(row=>[...row.points.values()].filter(Number.isFinite).map(Math.abs))):null;
     dated.sort((a,b)=>a.expiration.localeCompare(b.expiration));
     const host=document.getElementById('opt-heatmap');
-    host.insertAdjacentHTML('beforebegin','<p class="text-xs mb-1">Cada fila corresponde a un vencimiento de la misma clase. Pasa el puntero por una celda para ver el valor. Los huecos son datos ausentes y no señalan por sí solos un squeeze.</p>');
+    const colorHelp=metric==='gex'?'Rojo: exposición negativa. Turquesa: positiva. Gris: cerca de cero.':'Cuanto más claro el azul, mayor número de contratos.';
+    host.insertAdjacentHTML('beforebegin','<p class="text-xs mb-1">'+mapHelp+' '+colorHelp+
+      ' Mismo contrato y sesión. La concentración de contratos no confirma un squeeze.</p>');
     draw('opt-heatmap',[{type:'heatmap',x:strikes,y:dated.map(q=>q.expiration),
       z:dated.map(row=>strikes.map(strike=>row.points.get(strike)??null)),hoverongaps:false,
       hovertemplate:'Vencimiento %{y}<br>Strike %{x}<br>'+metric.toUpperCase()+' %{z:,.2f}<extra></extra>',
-      colorscale:metric==='gex'?[[0,'#ff637d'],[.5,'#182439'],[1,'#32cfac']]:'Viridis',zmid:metric==='gex'?0:undefined}],
-      {height:Math.min(520,Math.max(270,32*dated.length+100)),title:'Mapa por vencimiento · '+metric.toUpperCase(),
+      colorscale:metric==='gex'?[[0,'#fb7185'],[.5,'#475569'],[1,'#2dd4bf']]:[[0,'#172554'],[.5,'#2563eb'],[1,'#bae6fd']],
+      ...(maxGex?{zmin:-maxGex,zmax:maxGex}:{}),colorbar:{title:{text:units},thickness:12}}],
+      {height:Math.min(520,Math.max(270,32*dated.length+100)),title:labels[metric],
        margin:{l:105,r:35,b:55,t:45},xaxis:{title:'Strike',automargin:true},
        yaxis:{type:'category',title:'Vencimiento',autorange:'reversed'},
        shapes:spot>0?[{type:'line',x0:spot,x1:spot,yref:'paper',y0:0,y1:1,line:{color:'#f8fafc',width:2,dash:'dot'}}]:[]});
-   }else empty('opt-heatmap','El mapa requiere dos vencimientos de la misma clase y captura con datos compatibles.');
+   }else empty('opt-heatmap',metric==='gex'?'Sin GEX calculable por strike en esta clase y sesión. Consulta OI o volumen cuando estén disponibles.':'Sin datos por strike para esta métrica en la clase y sesión seleccionadas.');
   }
   if(document.getElementById('opt-iv-surface')){
    const rows=sameSurface.map(q=>({expiration:q.expiration,strikes:new Map(q.strikeMap.filter(row=>
@@ -1854,7 +1901,7 @@ renderOptionsSection=function(){
  const profileCount=Number(ps.profileMarkets??ps.fullChainMarkets)||0;
  const partialCount=Number(ps.partialChainMarkets)||0;
  const diag='<div class="py-3 mt-3 border-t border-slate-700"><div class="flex flex-wrap items-center justify-between gap-2"><b class="text-xs text-white">ESTADO DE FUENTES · OPTIONS</b><span class="mini-pill">'+profileCount+' activos con perfiles / '+partialCount+' cadenas parciales / '+(Number(ps.referenceOnlyMarkets)||0)+' referencias</span></div><p class="text-[10px] text-gray-400 mt-2">Los niveles Yahoo que aparezcan se calculan solo sobre la muestra recibida; no acreditan exposición del mercado completo. Una referencia conserva el activo sin cadena utilizable.</p>'+(errText?'<p class="text-[10px] text-amber-300 mt-2">Incidencias proveedor: '+esc(errText)+'</p>':partialCount?'<p class="text-[10px] text-amber-300 mt-2">Yahoo responde, con cobertura parcial en '+partialCount+' activos; no es un fallo de carga.</p>':'<p class="text-[10px] text-emerald-300 mt-2">Sin incidencias reportadas por el recolector.</p>')+'</div>';
- const cmeReference='<p class="text-[10px] text-gray-400 mt-3">Opciones sobre futuros: <a class="text-cyan-300 underline" href="https://www.cmegroup.com/tools-information/quikstrike/open-interest-heatmap.html" target="_blank" rel="noopener noreferrer">consultar el OI por strike en el heatmap oficial de CME</a> (ES, NQ, oro y crudo, según producto disponible). ES es un futuro distinto de las opciones SPX o SPY; sus niveles no se superponen aquí.</p>';
+ const cmeReference='<p class="text-[10px] text-gray-400 mt-3">Opciones sobre futuros: <a class="text-cyan-300 underline" href="https://www.cmegroup.com/tools-information/quikstrike/open-interest-heatmap.html" target="_blank" rel="noopener noreferrer">consultar el OI por strike en el heatmap oficial de CME</a> (ES, NQ, oro y crudo, según producto disponible). <a class="text-cyan-300 underline" href="https://www.cmegroup.com/market-data/daily-bulletin.html" target="_blank" rel="noopener noreferrer">Boletín diario CME</a> para OI oficial de cierre. Esto identifica la fuente, no una importación automática. ES y NQ son opciones sobre futuros con cadenas separadas de SPX y NDX.</p>';
  const comparison=['SPX','SPY','QQQ'].includes(m.ticker)?'<details class="py-3 border-t border-slate-700"><summary class="text-sm cursor-pointer">Contrastar niveles · fuentes externas</summary><p class="text-xs text-gray-400 mt-2">Comparar el mismo activo, sesión, vencimiento y método. Son modelos externos: no se mezclan ni sustituyen la cadena seleccionada.</p><div class="flex flex-wrap gap-4 text-sm mt-3"><a class="text-sky-300 underline" href="https://www.easybear.ai/gex?ticker='+encodeURIComponent(m.ticker)+'" target="_blank" rel="noopener noreferrer">EasyBear · retrasado</a><a class="text-sky-300 underline" href="https://firmtape.com/" target="_blank" rel="noopener noreferrer">FirmTape · sesión y modelo</a><a class="text-sky-300 underline" href="https://www.gexmetrix.com/gamma_dashboard" target="_blank" rel="noopener noreferrer">GEX Metrix</a>'+(m.ticker==='SPX'?'<a class="text-sky-300 underline" href="https://www.spxlens.com/" target="_blank" rel="noopener noreferrer">SPX Lens</a>':'')+'</div></details>':'';
  const marker='<div class="metric rounded-xl p-4"><b class="text-sm text-white">METODOLOGÍA</b>';
  const info=optionWorkspaceView()==='data'?optionAvailabilityNotice(m)+optionRecoveryArchive(m)+optionSnapshotHistory(m,p):'';
@@ -2606,7 +2653,7 @@ function renderContent() {
 /* CHARTS V2 — interacción, COT, Fear&Greed, flujos ETF, dark pools (añadido sobre el commit bad11c5) */
 (function(){
 const _lp=__loadPlotly;
-const reset=(el,P)=>{if(!el||el.__rb||!el.parentNode)return;el.__rb=1;const b=document.createElement('button');b.type='button';b.className='mini-pill text-[10px] mb-1';b.textContent='Restablecer vista';b.onclick=()=>{try{P.relayout(el,{'xaxis.autorange':true,'yaxis.autorange':true,'yaxis2.autorange':true,...(el.id==='fg-v2-chart'?{'yaxis.range':[0,100],'yaxis.autorange':false}:{})})}catch(e){}};el.insertAdjacentElement('beforebegin',b);};
+const reset=(el,P)=>{if(!el||el.__rb||!el.parentNode||['opt-price-plot','opt-oi-chart','opt-gex-chart','opt-heatmap'].includes(el.id))return;el.__rb=1;const b=document.createElement('button');b.type='button';b.className='mini-pill text-[10px] mb-1';b.textContent='Restablecer vista';b.onclick=()=>{try{P.relayout(el,{'xaxis.autorange':true,'yaxis.autorange':true,'yaxis2.autorange':true,...(el.id==='fg-v2-chart'?{'yaxis.range':[0,100],'yaxis.autorange':false}:{})})}catch(e){}};el.insertAdjacentElement('beforebegin',b);};
 const fmtD=d=>d.toLocaleDateString('es-ES',{day:'2-digit',month:'2-digit'});
 function v2(el,l,d){
  if(!el)return [l,d];
