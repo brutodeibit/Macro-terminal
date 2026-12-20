@@ -202,7 +202,11 @@ function tradyticsPanel(symbol, mode) {
  const local=['localhost','127.0.0.1'].includes(location.hostname);
  const link=mode==='dark'?TRADYTICS_DARK_LINK:TRADYTICS_OPTION_LINK;
  const title=mode==='dark'?'Tradytics · bloques y concentraciones 1/5/21 sesiones':'Tradytics · cadena y exposición gamma';
- if (!local) return '<p class="text-xs"><a class="source-link" href="'+link+'" target="_blank" rel="noopener">'+title+' ↗</a></p>';
+ if (!local) {
+  const section=mode==='dark'?'dark-pools':'opciones';
+  return '<p class="text-xs"><a class="source-link" href="'+link+'" target="_blank" rel="noopener">'+title+' ↗</a>'+
+   ' · La captura privada solo se lee desde tu equipo. <a class="source-link" href="http://127.0.0.1:8766/#global/'+section+'/" target="_blank" rel="noopener noreferrer">Abrir en el servicio local ↗</a></p>';
+ }
  return '<details '+(mode==='options'?'open ':'')+'class="metric p-4" data-tradytics="'+symbol+'" data-tradytics-mode="'+mode+'"><summary>'+title+'</summary><p class="text-xs mt-2"><a class="source-link" href="'+link+'" target="_blank" rel="noopener">Consultar Tradytics ↗</a></p><div class="mt-2 text-sm" role="status"></div></details>';
 }
 function renderTradyticsOptions(data) {
@@ -432,6 +436,7 @@ function optionObservedVolatility(m,p){
 }
 
 function optionExpectedRanges(m,p){
+ if(!p||p.expectedRangeUnavailable||m.ticker==='VIX')return null;
  const original=p.expectedRanges;
  if(original?.horizons?.some(row=>row.horizon==='1D'&&row.bands?.some(b=>b.sigma===1&&Number.isFinite(b.move)&&b.move>0)))return original;
  const reference=p.underlyingClose??p.spot??m.spot,iv=p.ivAtm??p.atmIV;
@@ -457,7 +462,8 @@ function optionQuantPanel(m, p) {
  const ivDescription=(p.ivAtmMethod||'').split(' + ').filter(Boolean).map(method=>ivMethodLabels[method]||method).join(' · ');
  const methods={exact:'IV del vencimiento',total_variance_interpolation:'IV por interpolación de varianza',selected_expiry_proxy:'IV del vencimiento como aproximación'};
  const rangeValue=band?'±'+fmtNum(band.move,2)+' · '+fmtNum(band.movePct,2)+' %':'—';
- const rangeDetail=band?fmtNum(band.lower,2)+' a '+fmtNum(band.upper,2)+' · '+(methods[daily.ivBasis]||daily.ivBasis)+' · IV / √'+daily.annualPeriods:'IV y referencia compatibles pendientes';
+ const rangeDetail=band?fmtNum(band.lower,2)+' a '+fmtNum(band.upper,2)+' · '+(methods[daily.ivBasis]||daily.ivBasis)+' · IV / √'+daily.annualPeriods:
+  esc(p.expectedRangeUnavailable||(m.ticker==='VIX'?'Requiere IV y forward del mismo vencimiento':'IV y referencia compatibles pendientes'));
  const stat=(title,value,detail='',color='',level=null)=>'<div class="rounded-lg border border-slate-700/70 p-3"'+
   (level!==null?' data-option-level="'+esc(title)+'" data-option-value="'+level+'"':'')+'><dt class="text-xs text-gray-400">'+title+'</dt><dd class="mt-1 text-lg font-bold tabular-nums '+color+'">'+value+'</dd>'+(detail?'<dd class="mt-1 text-xs text-gray-400">'+detail+'</dd>':'')+'</div>';
  const priceLevel=(label,value,fallback='')=>{
@@ -485,7 +491,8 @@ function optionQuantPanel(m, p) {
   '<dl class="grid grid-cols-2 gap-3 lg:grid-cols-3">'+
   stat('Movimiento esperado 1D · 1σ',rangeValue,rangeDetail)+
   stat('IV ATM del vencimiento',number(p.ivAtm)&&p.ivAtm>0?fmtNum(p.ivAtm,2)+' %':'—',esc(ivDescription||'Volatilidad anualizada'))+
-  stat('GEX neto modelado',fmtCompactMoney(net),esc(regime)+(number(net)?' · '+esc(units):''),tone)+
+  stat('GEX neto modelado',fmtCompactMoney(net),number(net)?esc(regime)+' · '+esc(units):
+   esc(p.partialGamma?.reason||p.gammaFlipStatus||'Cobertura insuficiente en este vencimiento'),tone)+
   priceLevel('Gamma Flip',p.gammaFlip??p.zeroGamma,missingFlip)+walls.map(([label,value])=>priceLevel(label,value)).join('')+priceLevel('Max Pain',p.maxPain)+'</dl>';
  const contributions=number(p.gammaPositive)&&number(p.gammaNegative)?
   '<p class="mt-3 text-xs text-gray-400">GEX positivo '+fmtCompactMoney(p.gammaPositive)+' · GEX negativo '+fmtCompactMoney(p.gammaNegative)+' · '+esc(units)+'</p>':'';
@@ -498,13 +505,16 @@ function optionQuantPanel(m, p) {
   row.bands.map(b=>'<td class="py-2 px-2 whitespace-nowrap">'+fmtNum(b.lower,2)+' — '+fmtNum(b.upper,2)+'<br>±'+fmtNum(b.move,2)+' / '+fmtNum(b.movePct,2)+' %</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+
   '<p class="text-xs mt-2">Referencia '+fmtNum(range.reference,2)+' · '+esc(range.asOf)+' · '+esc(range.source)+' · '+(p.referencePriceObservedAt?'cierre de referencia':range.anchor==='settlement_snapshot'?'cierre de liquidación':'estimación de la captura')+'. '+(range.horizons[0]?.annualPeriods===365?'1/7/30 días naturales.':'1/5/21 sesiones, base 252.')+' Vencimiento en ACT/365. Las bandas aritméticas son escenarios de IV.</p>':'<p class="text-xs mt-2">Rangos por IV pendientes de una captura con precio, volatilidad y vencimiento compatibles.</p>';
  const premium=straddle?'<p class="text-xs mt-2">Straddle ATM · strike '+fmtNum(straddle.strike,2)+' · prima media '+fmtNum(straddle.premium,2)+' ('+fmtNum(straddle.premiumPct,2)+' %) · equilibrio teórico '+fmtNum(straddle.lower,2)+' — '+fmtNum(straddle.upper,2)+'.</p>':'';
+ const vx=macroDatabase.__squawkFlow?.vixTerm;
+ const futures=m.ticker==='VIX'?(vx?.data?.contracts||[]).filter(row=>Number.isFinite(row.price)&&row.price>0&&row.expiration).slice(0,8):[];
+ const curve=futures.length?'<details class="mt-3"><summary>Curva de futuros VX · '+esc(vx.data.asOfDate||'sin fecha')+'</summary><p class="text-xs mt-2">Fuente '+esc(vx.source||'SquawkFlow')+'. Los futuros mensuales no se trasladan a las opciones semanales ni se confunden con la IV de la cadena.</p><div class="overflow-x-auto"><table class="w-full text-xs mt-2"><thead><tr><th>Contrato VX</th><th>Vencimiento</th><th>Precio</th></tr></thead><tbody>'+futures.map(row=>'<tr><td>'+esc(row.symbol)+'</td><td>'+esc(row.expiration)+'</td><td>'+fmtNum(row.price,2)+'</td></tr>').join('')+'</tbody></table></div></details>':'';
  const advanced=[['DEX',p.dexProxy],['Vanna',p.vannaProxy],['Charm',p.charm],['Vega ATM',p.atmVega],['Skew 25Δ · puntos de IV',p.riskReversal25d]]
   .filter(([,v])=>Number.isFinite(v));
  const greekDetails=optionWorkspaceView()!=='map'&&advanced.length?'<details class="mt-3"><summary>Griegas y skew</summary><ul class="text-xs">'+
   advanced.map(([label,value])=>'<li>'+label+' · '+fmtCompactMoney(value)+'</li>').join('')+'</ul><p class="text-xs">Estimaciones del vencimiento. Véanse método y unidades en Datos y calidad.</p></details>':'';
  const scenario=p.gammaScenario?.length?'<details class="mt-3" data-gamma-scenario><summary>Gamma frente al precio hipotético · '+p.gammaScenario.length+' escenarios</summary><div data-gamma-plot style="height:300px" aria-label="Gamma modelada frente al precio hipotético"></div></details>':'';
  return '<article class="metric rounded-xl p-4" aria-label="Mapa del vencimiento seleccionado"><h2 class="font-bold mb-2">Rango esperado y niveles de opciones</h2>'+stats+contributions+partial+guidance+(optionWorkspaceView()==='volatility'?optionObservedVolatility(m,p):'')+
-  '<details class="mt-3"><summary>Fórmula, rangos por horizonte y straddle</summary><p class="text-xs mt-2">Movimiento 1σ = precio de referencia × IV anualizada × √(plazo en años).</p>'+table+premium+'</details>'+greekDetails+scenario+'</article>';
+  '<details class="mt-3"><summary>Fórmula, rangos por horizonte y straddle</summary><p class="text-xs mt-2">Movimiento 1σ = precio de referencia × IV anualizada × √(plazo en años).</p>'+table+premium+'</details>'+curve+greekDetails+scenario+'</article>';
 }
 
 document.addEventListener?.('toggle',async event=>{
