@@ -1542,7 +1542,7 @@ function optionExpiryTable(raw,m){
    '" onclick="(window.__optSources??={})[window.__optTicker]=this.dataset.source;window.__optExpiration=this.dataset.expiry;window.__optTenor=\'all\';window.__optShowExpired=true;window.__optionView=\'map\';renderContent()">'+esc(p.expiration)+'</button>';
   return '<tr><th scope="row">'+show+'<br>'+esc(p.contractCode||chain.ticker)+'</th>'+
    '<td>'+esc(p.source||chain.source)+'<br>'+esc(snapshot)+'</td>'+
-   '<td>'+fmtCompactMoney(p.gammaNet)+(p.gammaNet==null&&p.partialGamma?'<br>Parcial '+fmtCompactMoney(p.partialGamma.gammaNet):'')+'</td>'+
+   '<td>'+fmtCompactMoney(p.gammaNet)+'</td>'+
    '<td title="'+esc(p.gammaFlipStatus||p.partialGamma?.reason||'La fuente no proporcionó un cruce verificable')+'">'+flip+'</td>'+
    '<td>'+fmt(p,'callWallOi')+' / '+fmt(p,'putWallOi')+'<br>Γ '+fmt(p,'callWall')+' / '+fmt(p,'putWall')+'</td>'+
    '<td>'+fmt(p,'maxPain')+'</td><td>'+fmt(p,'ivAtm')+'<br>'+esc(p.ivAtmMethod||'')+'</td>'+
@@ -1789,7 +1789,7 @@ function __drawOptionsCharts(m,p){
    const shapes=marks.map(([v,label])=>({type:'line',x0:v,x1:v,y0:0,y1:1,yref:'paper',line:{color:markColors[label],width:label.includes('Wall')?2:1.5,dash:'dot'}}));
    const labelSlots={'Spot':{y:1.035,anchor:'bottom'},'Gamma Flip':{y:1.125,anchor:'bottom'},'Call Wall':{y:1.215,anchor:'bottom'},'Put Wall':{y:1.305,anchor:'bottom'},'Max Pain':{y:-0.23,anchor:'top'}};
    const anns=marks.filter(x=>x[0]!==null&&(window.__optStrikeRange==='all'||!spot||Math.abs(x[0]/spot-1)<=.1)).map(([v,label])=>{const slot=labelSlots[label]||{y:1.04,anchor:'bottom'};return {x:v,y:slot.y,yref:'paper',text:label+' · '+fmtNum(v,2),showarrow:false,yanchor:slot.anchor,bgcolor:'rgba(10,18,29,.88)',bordercolor:markColors[label],borderwidth:1,borderpad:4,font:{size:11,color:markColors[label]}};});
-   if(source.some(x=>__optNum(x.gex)!==null)) draw('opt-gex-chart',[{x:raw.map(x=>x.strike),y:raw.map(x=>x.gex),type:'bar',name:'GEX modelado',marker:{color:raw.map(x=>x.gex>=0?'#22c55e':'#f87171')},hovertemplate:'Strike %{x}<br>GEX %{y:.3s} '+esc(p.gexUnit||'')+'<extra></extra>'}],{paper_bgcolor:'transparent',plot_bgcolor:'transparent',font:{color:'#cbd5e1',size:11},margin:{l:75,r:24,t:95,b:65},title:{text:'GEX por strike · exposición modelada',font:{size:13,color:'#f1f5f9'}},xaxis:{title:'Strike',gridcolor:'#334155',zerolinecolor:'#64748b'},yaxis:{title:p.gexUnit||'GEX',gridcolor:'#334155',zerolinecolor:'#64748b',separatethousands:true},shapes,annotations:anns,hovermode:'x unified'});
+   if(Number.isFinite(p.gammaNet)&&source.some(x=>__optNum(x.gex)!==null)) draw('opt-gex-chart',[{x:raw.map(x=>x.strike),y:raw.map(x=>x.gex),type:'bar',name:'GEX modelado',marker:{color:raw.map(x=>x.gex>=0?'#22c55e':'#f87171')},hovertemplate:'Strike %{x}<br>GEX %{y:.3s} '+esc(p.gexUnit||'')+'<extra></extra>'}],{paper_bgcolor:'transparent',plot_bgcolor:'transparent',font:{color:'#cbd5e1',size:11},margin:{l:75,r:24,t:95,b:65},title:{text:'GEX por strike · exposición modelada',font:{size:13,color:'#f1f5f9'}},xaxis:{title:'Strike',gridcolor:'#334155',zerolinecolor:'#64748b'},yaxis:{title:p.gexUnit||'GEX',gridcolor:'#334155',zerolinecolor:'#64748b',separatethousands:true},shapes,annotations:anns,hovermode:'x unified'});
    else empty('opt-gex-chart','Exposición gamma por strike sin datos suficientes.');
    const showVol=window.__optContractMetric==='volume',metricLabel=showVol?'Volumen':'OI';
    if(showVol&&!raw.some(x=>x.callVolume!==null||x.putVolume!==null))empty('opt-oi-chart','Volumen por strike no disponible para esta muestra.');
@@ -1808,7 +1808,8 @@ function __drawOptionsCharts(m,p){
    const merged=entry=>metric==='gex'?entry.gex:metric==='volume'?
     (Number.isFinite(entry.callVolume)&&Number.isFinite(entry.putVolume)?entry.callVolume+entry.putVolume:null):
     (Number.isFinite(entry.callOi)&&Number.isFinite(entry.putOi)?entry.callOi+entry.putOi:null);
-   const dated=sameSurface.map(q=>({expiration:q.expiration,points:new Map(q.strikeMap.map(x=>[x.strike,merged(x)]))}))
+   const dated=sameSurface.filter(q=>metric!=='gex'||Number.isFinite(q.gammaNet))
+    .map(q=>({expiration:q.expiration,points:new Map(q.strikeMap.map(x=>[x.strike,merged(x)]))}))
     .filter(q=>[...q.points.values()].some(Number.isFinite));
    const strikes=[...new Set(dated.flatMap(row=>[...row.points.keys()]))].sort((a,b)=>a-b);
    if(dated.length&&strikes.length){
@@ -2733,7 +2734,7 @@ new MutationObserver(()=>{drawFG();drawETF();}).observe(document.body,{childList
         });
     </script>
 
-    <script src="./v7-ui.js?v=20261220.opciones"></script>
+    <script src="./v7-ui.js?v=20261224.cobertura"></script>
     <script src="./design-preview-v2.js?v=20261215.desk"></script>
     <script src="./source-refresh.js?v=20261122.4"></script>
 </body>

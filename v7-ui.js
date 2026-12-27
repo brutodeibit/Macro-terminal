@@ -478,7 +478,7 @@ function optionQuantPanel(m, p) {
  const missingFlip=flipStatus.startsWith('No sign change')?(flipStatus.includes('30%')?'Sin cruce dentro de ±30 % de la referencia':'Sin cruce en el tramo modelado'):
   (Number.isFinite(p.gammaFlipCoveragePct)?fmtNum(p.gammaFlipCoveragePct,1)+' % del OI con IV utilizable. ':'')+
   esc(flipStatus&&flipStatus!=='Insufficient data'?flipStatus:'Faltan datos para calcular el cruce');
- const partial=p.partialGamma?.gammaNet!=null?'<p class="text-xs mt-3">GEX de la fracción calculable '+fmtCompactMoney(p.partialGamma.gammaNet)+' · '+fmtNum(p.partialGamma.gammaOiCoveragePct,1)+' % del OI informado. '+esc(p.partialGamma.reason)+'.</p>':'';
+ const partial=p.partialGamma?.gammaNet!=null?'<details class="mt-3 text-xs"><summary>Cobertura del cálculo gamma</summary><p>'+fmtNum(p.partialGamma.gammaOiCoveragePct,1)+' % del OI informado. '+esc(p.partialGamma.reason)+'</p></details>':'';
  const walls=[
   p.callWallOi>0?['Call Wall · OI',p.callWallOi]:['Call Wall · modelo',p.callWall],
   p.putWallOi>0?['Put Wall · OI',p.putWallOi]:['Put Wall · modelo',p.putWall],

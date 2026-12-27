@@ -36,7 +36,7 @@ run('for(const [k,v] of Object.entries(feed))macroDatabase["__"+k]=v;window.__op
    }
    if(Number.isFinite(p.gammaNet)){counts.gex++;assert(panel.includes(run('fmtCompactMoney(req.gammaNet)')),id)}
    if(Number.isFinite(p.ivAtm))counts.iv++;
-   if(p.strikeMap?.some(row=>Number.isFinite(row.gex))){
+   if(Number.isFinite(p.gammaNet)&&p.strikeMap?.some(row=>Number.isFinite(row.gex))){
     assert(bars?.data[0].y.some(Number.isFinite),id);counts.byStrike++;
    }
    if(p.gammaFlip>0){
