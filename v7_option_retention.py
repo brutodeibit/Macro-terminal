@@ -8,25 +8,41 @@ def has_strikes(market):
 
 
 def retain_displaced_profiles(market, prior):
-    """Keep last calculable levels as explicitly historical evidence per expiry.
-    Never merge a number computed with an older spot/IV into a current profile.
-    """
-    if not prior:return market
-    key=lambda p:(p.get('expiration'),p.get('contractCode'))
-    capture_key=lambda p:(*key(p),p.get('asOf'),p.get('source'))
-    archive={capture_key(p):p for p in prior.get('lastValidProfiles',[])}
-    latest={key(p):p for p in market.get('profiles',[])}
-    metrics=('gammaNet','gammaFlip','ivAtm','maxPain','callWallOi','putWallOi')
-    for p in prior.get('profiles',[]):
-        q=latest.get(key(p),{})
-        if any(p.get(k) is not None and q.get(k) is None for k in metrics) and (p.get('observedAt') or prior.get('asOf')):
-            saved={k:p.get(k) for k in ('expiration','contractCode','observedAt','totalOpenInterest',*metrics)}
-            saved.update(asOf=prior.get('asOf'),spot=prior.get('spot'),source=p.get('source') or prior.get('source'))
-            archive[capture_key(saved)]=saved
-    if archive:
-        market=deepcopy(market)
-        market['lastValidProfiles']=sorted(archive.values(),key=lambda p:(str(p.get('asOf')),str(p.get('expiration'))))[-24:]
-    return market
+    """Archive displaced expiry captures without merging them into the live chain."""
+    if not prior:
+        return market
+
+    def key(profile, source=None):
+        return (profile.get('expiration'), profile.get('contractCode'), profile.get('source') or source)
+
+    def capture_key(profile):
+        return (*key(profile), profile.get('observedAt') or profile.get('asOf'))
+
+    archive = {}
+    for row in (*prior.get('lastValidProfiles', []), *market.get('lastValidProfiles', [])):
+        archive[capture_key(row)] = {**deepcopy(row), 'historicalOnly': True}
+    latest = {key(p, market.get('source')): p for p in market.get('profiles', [])}
+    metrics = ('gammaNet', 'gammaFlip', 'ivAtm', 'maxPain', 'callWallOi', 'putWallOi',
+               'callWallGex', 'putWallGex', 'expectedMove', 'expectedRanges', 'strikeMap',
+               'topGexStrikes', 'totalOpenInterest', 'totalVolume')
+    for p in prior.get('profiles', []):
+        stamp = p.get('asOf') or p.get('observedAt') or prior.get('asOf')
+        fresh = latest.get(key(p, prior.get('source')), {})
+        if not stamp or not any(p.get(field) not in (None, [], {}) and
+                                fresh.get(field) in (None, [], {}) for field in metrics):
+            continue
+        saved = deepcopy(p)
+        saved.update(asOf=stamp, source=p.get('source') or prior.get('source'),
+                     historicalOnly=True, dataStatus='STALE · perfil histórico')
+        saved.setdefault('spot', p.get('underlyingClose', prior.get('spot')))
+        saved.setdefault('spotAtObservation', saved['spot'])
+        archive[capture_key(saved)] = saved
+    if not archive:
+        return market
+    return {**market, 'lastValidProfiles': sorted(
+        archive.values(), key=lambda p: (str(p.get('observedAt') or p.get('asOf') or ''),
+                                          str(p.get('expiration') or '')),
+    )[-48:]}
 
 
 def retain_chains(current, previous):

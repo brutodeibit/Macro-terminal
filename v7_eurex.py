@@ -140,6 +140,8 @@ def update(feed):
                    'expiryCoverage':expiry_coverage,
                    'dataStatus':'REAL / DELAYED · official Eurex chains',
                    'method':'Observed OI/volume and calculated Max Pain. Validated European index profiles may include explicitly modeled settlement IV/GEX/Gamma Flip; see per-expiry coverage and assumptions.'}
+            from v7_option_retention import retain_displaced_profiles
+            entry = retain_displaced_profiles(entry, prior)
             markets[:]=[m for m in markets if m.get('ticker')!=ticker]+[entry]
             feed.setdefault('sourceWarnings',{}).pop('EUREX_'+code,None)
         except Exception as exc:
