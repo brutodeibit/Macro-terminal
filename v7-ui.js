@@ -198,14 +198,17 @@ const TRADYTICS_OPTION_LINK = 'https://tradytics.com/markets';
 const TRADYTICS_DARK_LINK = 'https://tradytics.com/darkpool';
 function tradyticsPanel(symbol, mode) {
  if (!['SPY','SPX','QQQ','NDX','GLD','DJX','DIA','RUT','IWM','SLV','USO','BNO','IBIT','ETHA','VIX','EWG','FEZ','IAU','AAPL','NVDA','HYG','LQD','TLT','SGOV'].includes(symbol)) return '';
- if (mode==='dark'&&!['SPY','QQQ','GLD','DIA','IWM','SLV','USO'].includes(symbol)) return '';
+ if (mode==='dark'&&!['SPY','QQQ','GLD','DIA','IWM','SLV','USO','BNO'].includes(symbol)) return '';
  const local=['localhost','127.0.0.1'].includes(location.hostname);
  const link=mode==='dark'?TRADYTICS_DARK_LINK:TRADYTICS_OPTION_LINK;
  const title=mode==='dark'?'Tradytics · bloques y concentraciones 1/5/21 sesiones':'Tradytics · cadena y exposición gamma';
  if (!local) {
-  const section=mode==='dark'?'dark-pools':'opciones';
+  const section=mode==='dark'?'darkpools/dark':'opciones/cadena';
+  let params=(mode==='dark'?'dark=':'options=')+encodeURIComponent(symbol);
+  const selected=String(window.__optExpiration||'').match(/^([A-Z0-9]{1,12}):(\d{4}-\d{2}-\d{2})$/);
+  if(mode==='options'&&selected)params+='&contract='+encodeURIComponent(selected[1])+'&expiry='+encodeURIComponent(selected[2]);
   return '<p class="text-xs"><a class="source-link" href="'+link+'" target="_blank" rel="noopener">'+title+' ↗</a>'+
-   ' · La captura privada solo se lee desde tu equipo. <a class="source-link" href="http://127.0.0.1:8766/#global/'+section+'/" target="_blank" rel="noopener noreferrer">Abrir en el servicio local ↗</a></p>';
+   ' · <a class="source-link" href="http://127.0.0.1:8766/?'+esc(params)+'#global/'+section+'" target="_blank" rel="noopener noreferrer">Ver '+esc(symbol)+' en Tradytics privado ↗</a></p>';
  }
  return '<details '+(mode==='options'?'open ':'')+'class="metric p-4" data-tradytics="'+symbol+'" data-tradytics-mode="'+mode+'"><summary>'+title+'</summary><p class="text-xs mt-2"><a class="source-link" href="'+link+'" target="_blank" rel="noopener">Consultar Tradytics ↗</a></p><div class="mt-2 text-sm" role="status"></div></details>';
 }
@@ -491,6 +494,8 @@ function optionQuantPanel(m, p) {
   '<dl class="grid grid-cols-2 gap-3 lg:grid-cols-3">'+
   stat('Movimiento esperado 1D · 1σ',rangeValue,rangeDetail)+
   stat('IV ATM del vencimiento',number(p.ivAtm)&&p.ivAtm>0?fmtNum(p.ivAtm,2)+' %':'—',esc(ivDescription||'Volatilidad anualizada'))+
+  stat('Interés abierto · contratos',number(p.totalOpenInterest)?fmtNum(p.totalOpenInterest,0):'—',
+   'Call '+fmtNum(p.callOi,0)+' · Put '+fmtNum(p.putOi,0))+
   stat('GEX neto modelado',fmtCompactMoney(net),number(net)?esc(regime)+' · '+esc(units):
    esc(p.partialGamma?.reason||p.gammaFlipStatus||'Cobertura insuficiente en este vencimiento'),tone)+
   priceLevel('Gamma Flip',p.gammaFlip??p.zeroGamma,missingFlip)+walls.map(([label,value])=>priceLevel(label,value)).join('')+priceLevel('Max Pain',p.maxPain)+'</dl>';

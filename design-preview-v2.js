@@ -4,6 +4,8 @@
 
   // Optional local bookmark for a contract. No private observations in the URL.
   const link=new URLSearchParams(location.search);
+  const darkSymbol=link.get('dark');
+  if (/^[A-Z0-9]{1,12}$/.test(darkSymbol||'')) window.__darkPoolTicker=darkSymbol;
   const symbol=link.get('options'), contract=link.get('contract'),expiry=link.get('expiry');
   if (symbol && /^[A-Z0-9]{1,12}$/.test(symbol)) {
     window.__optTicker=symbol;
