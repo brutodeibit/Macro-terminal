@@ -1427,6 +1427,13 @@ function optionsUsableProfiles(m){
  return band==='all'?rows:rows.filter(q=>{const days=Math.round((Date.parse(q.expiration+'T00:00:00Z')-Date.parse(new Date().toISOString().slice(0,10)+'T00:00:00Z'))/86400000);return band==='0dte'?days===0:band==='week'?days>=1&&days<=7:band==='month'?days>=8&&days<=30:band==='quarter'?days>=31&&days<=90:false;});
 }
 function optionProfileKey(p){return p.contractCode ? p.contractCode+':'+p.expiration : p.expiration;}
+function optionProfileMetrics(p){
+ const hasOi=[p.totalOpenInterest,p.callOi,p.putOi].some(Number.isFinite);
+ const hasGex=Number.isFinite(p.gammaNet);
+ const hasFlip=Number.isFinite(p.gammaFlip)&&p.gammaFlip>0;
+ return [hasOi&&'OI',hasGex&&'GEX',hasFlip&&'Flip'].filter(Boolean).join(' + ')||
+  (Number.isFinite(p.ivAtm)?'IV ATM':'Sin niveles');
+}
 function optionTenorBand(expiration){
  const days=Math.ceil((Date.parse(String(expiration)+'T00:00:00Z')-Date.parse(new Date().toISOString().slice(0,10)+'T00:00:00Z'))/86400000);
  return !Number.isFinite(days)?'plazo N/D':days===0?'0DTE':days<=7?'1–7 días':days<=30?'8–30 días':days<=60?'31–60 días':days<=90?'61–90 días':'>90 días';
@@ -1617,7 +1624,7 @@ function __optionsInteractiveHtml(m,p){
  const title=esc(m?.name||m?.ticker||m?.instrumentCode||'Activo seleccionado');
  const tenorSelect='<label class="text-[11px] text-gray-400">Plazo <select aria-label="Plazo opciones" onchange="window.__optTenor=this.value;window.__optExpiration=null;renderContent()" class="bg-slate-900 text-white border border-slate-700 rounded-lg px-2 py-2">'+[['all','Todos'],['0dte','0DTE'],['week','1–7 días'],['month','8–30 días'],['quarter','31–90 días']].map(([v,l])=>'<option value="'+v+'" '+((window.__optTenor||'all')===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label>';
  const expiries=optionExpiryChoices(m);const selectedExp=p?optionProfileKey(p):'';
- const expirySelect=expiries.length?'<label class="text-[11px] text-gray-400">Vencimiento <select aria-label="Vencimiento opciones" onchange="window.__optExpiration=this.value;renderContent()" class="bg-slate-900 text-white border border-slate-700 rounded-lg px-2 py-2 ml-2">'+expiries.map(x=>'<option value="'+esc(optionProfileKey(x))+'" '+(optionProfileKey(x)===selectedExp?'selected':'')+'>'+esc(x.expiration)+' · '+esc(optionTenorBand(x.expiration))+' · '+esc(x.contractCode||'')+' · '+(Number.isFinite(x.gammaFlip)?'GEX + Flip':x.gammaNet!=null?'GEX':'OI / muestra')+'</option>').join('')+'</select></label>':'';
+ const expirySelect=expiries.length?'<label class="text-[11px] text-gray-400">Vencimiento <select aria-label="Vencimiento opciones" onchange="window.__optExpiration=this.value;renderContent()" class="bg-slate-900 text-white border border-slate-700 rounded-lg px-2 py-2 ml-2">'+expiries.map(x=>'<option value="'+esc(optionProfileKey(x))+'" '+(optionProfileKey(x)===selectedExp?'selected':'')+'>'+esc(x.expiration)+' · '+esc(optionTenorBand(x.expiration))+' · '+esc(x.contractCode||'')+' · '+esc(optionProfileMetrics(x))+'</option>').join('')+'</select></label>':'';
  const view=optionWorkspaceView();
  const selector='<div class="metric option-selectors p-4 flex flex-wrap items-center justify-between gap-3"><div><b>'+title+'</b><p class="text-xs mt-1">'+esc(status)+'</p></div><div class="flex flex-wrap gap-2">'+tenorSelect+expirySelect+'</div></div>';
  const fieldLabel='<label class="text-xs">Métrica del mapa de vencimientos <select aria-label="Métrica por strike" onchange="window.__optStrikeMetric=this.value;renderContent()">'+

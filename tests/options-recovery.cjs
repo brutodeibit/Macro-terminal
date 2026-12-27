@@ -5,6 +5,9 @@ const ctx={console,window:{addEventListener(){}},document:{body:elem(),getElemen
 vm.createContext(ctx);
 for(const script of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi))vm.runInContext(script[1],ctx);
 const day=n=>new Date(Date.now()+n*86400000).toISOString().slice(0,10);
+assert.equal(vm.runInContext('optionProfileMetrics({callOi:0,partialGamma:{gammaNet:99}})',ctx),'OI');
+assert.equal(vm.runInContext('optionProfileMetrics({callOi:10,gammaNet:0,gammaFlip:103})',ctx),'OI + GEX + Flip');
+assert.equal(vm.runInContext('optionProfileMetrics({gammaFlip:103})',ctx),'Flip');
 ctx.m={ticker:'SPY',asOf:day(-7),retainedChain:true,profiles:[{expiration:day(-1),totalOpenInterest:100},{expiration:day(1),totalOpenInterest:0},{expiration:day(20),totalOpenInterest:100}]};
 assert.equal(vm.runInContext('optionsUsableProfiles(m).length',ctx),2);
 assert.equal(vm.runInContext('optionsSelectedProfile(m).expiration',ctx),day(20));
