@@ -202,14 +202,7 @@ function tradyticsPanel(symbol, mode) {
  const local=['localhost','127.0.0.1'].includes(location.hostname);
  const link=mode==='dark'?TRADYTICS_DARK_LINK:TRADYTICS_OPTION_LINK;
  const title=mode==='dark'?'Tradytics · bloques y concentraciones 1/5/21 sesiones':'Tradytics · cadena y exposición gamma';
- if (!local) {
-  const section=mode==='dark'?'darkpools/dark':'opciones/cadena';
-  let params=(mode==='dark'?'dark=':'options=')+encodeURIComponent(symbol);
-  const selected=String(window.__optExpiration||'').match(/^([A-Z0-9]{1,12}):(\d{4}-\d{2}-\d{2})$/);
-  if(mode==='options'&&selected)params+='&contract='+encodeURIComponent(selected[1])+'&expiry='+encodeURIComponent(selected[2]);
-  return '<p class="text-xs"><a class="source-link" href="'+link+'" target="_blank" rel="noopener">'+title+' ↗</a>'+
-   ' · <a class="source-link" href="http://127.0.0.1:8766/?'+esc(params)+'#global/'+section+'" target="_blank" rel="noopener noreferrer">Ver '+esc(symbol)+' en Tradytics privado ↗</a></p>';
- }
+ if (!local) return '<div class="metric p-3 text-xs"><b>Tradytics privado · sin conexión en esta vista</b><p class="mt-1">Se muestran las fuentes públicas indicadas en cada vencimiento. La sesión privada de Tradytics todavía no está conectada a esta web.</p><a class="source-link" href="'+link+'" target="_blank" rel="noopener">'+title+' ↗</a></div>';
  return '<details '+(mode==='options'?'open ':'')+'class="metric p-4" data-tradytics="'+symbol+'" data-tradytics-mode="'+mode+'"><summary>'+title+'</summary><p class="text-xs mt-2"><a class="source-link" href="'+link+'" target="_blank" rel="noopener">Consultar Tradytics ↗</a></p><div class="mt-2 text-sm" role="status"></div></details>';
 }
 function renderTradyticsOptions(data) {
@@ -429,34 +422,34 @@ function optionObservedVolatility(m,p){
  }
  const current=(prices['1h']?.candles||[]).filter(row=>Number.isFinite(row.close)&&row.close>0&&row.ts*1000>asOf)
   .sort((a,b)=>b.ts-a.ts)[0];
- const expected=optionExpectedRanges(m,p);
- const anchor=expected?.horizons?.find(row=>row.horizon==='1D');
+ const anchor=p.expectedRanges?.horizons.find(row=>row.horizon==='1D');
  if(!current||!anchor||Date.now()-current.ts*1000>6*3600000)return comparison;
  const vol=anchor.ivPct/100;
  const move=current.close*vol/Math.sqrt(anchor.annualPeriods);
  return comparison+'<p class="text-xs mt-2">Rango 1σ recalculado con la última vela: '+fmtNum(current.close-move,2)+' — '+fmtNum(current.close+move,2)+
-  ' · '+new Date(current.ts*1000).toISOString()+' · IV de la captura '+esc(expected.asOf)+'.</p>';
+  ' · '+new Date(current.ts*1000).toISOString()+' · IV de la captura '+esc(p.expectedRanges.asOf)+'.</p>';
 }
 
-function optionExpectedRanges(m,p){
- if(!p||p.expectedRangeUnavailable||m.ticker==='VIX')return null;
- const original=p.expectedRanges;
- if(original?.horizons?.some(row=>row.horizon==='1D'&&row.bands?.some(b=>b.sigma===1&&Number.isFinite(b.move)&&b.move>0)))return original;
- const reference=p.underlyingClose??p.spot??m.spot,iv=p.ivAtm??p.atmIV;
- const asOf=p.valuationAt||p.observedAt||p.referencePriceObservedAt||m.asOf;
- if(!Number.isFinite(reference)||reference<=0||!Number.isFinite(iv)||iv<=0||iv>=500||!asOf||!Number.isFinite(Date.parse(asOf))||!p.expiration||!Number.isFinite(Date.parse(p.expiration))||String(p.expiration).slice(0,10)<String(asOf).slice(0,10))return original;
- const annualPeriods=['BTC','ETH'].includes(m.ticker)?365:252;
- const move=reference*iv/100/Math.sqrt(annualPeriods);
- const daily={horizon:'1D',ivPct:iv,ivBasis:'selected_expiry_proxy',ivExpiries:[p.expiration],annualPeriods,bands:[1,2,3].map(sigma=>({sigma,move:move*sigma,movePct:move*sigma/reference*100,lower:reference-move*sigma,upper:reference+move*sigma}))};
- return {reference,asOf,source:p.source||m.source||'Cadena seleccionada',anchor:'profile_snapshot',horizons:[daily]};
+function dataProvenance(rows) {
+ const states={processed:'Actualizado',partial:'Cobertura parcial',retained:'Último válido conservado',
+  cached:'En caché',unchanged:'Sin observación nueva',unavailable:'Sin datos verificables',
+  unchanged_or_unavailable:'Sin cambio verificado',authorization_required:'Requiere autorización'};
+ const stamp=value=>value&&String(value).length>10&&Number.isFinite(Date.parse(value))
+  ? new Intl.DateTimeFormat('es-ES',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Madrid'}).format(new Date(value))+' Madrid'
+  : value||'—';
+ return '<details class="metric p-3 mt-3 text-xs" data-data-provenance><summary>Vigencia y fuentes</summary><div class="overflow-auto"><table class="mt-2 w-full text-left"><thead><tr><th>Dato</th><th>Fuente</th><th>Fecha efectiva</th><th>Última consulta</th><th>Estado · retraso</th></tr></thead><tbody>'+rows.map(row=>{
+  const health=macroDatabase.__sourceHealth?.[row.channel]||{};
+  const delay=Number.isFinite(row.delay)?row.delay+' min':row.delay||'retraso no informado';
+  return '<tr class="border-t border-slate-700/40">'+[row.label,row.source||'—',stamp(row.observed),stamp(row.checked||health.checkedAt),[row.state||states[health.status],delay].filter(Boolean).join(' · ')].map(value=>'<td class="py-1.5 pr-3">'+esc(value)+'</td>').join('')+'</tr>';
+ }).join('')+'</tbody></table></div></details>';
 }
 
 function optionQuantPanel(m, p) {
- const range=optionExpectedRanges(m,p), straddle=p.atmStraddle;
+ const range=p.expectedRanges, straddle=p.atmStraddle;
  const number=Number.isFinite;
  const spot=range?.reference??p.underlyingClose??p.spot??m.spot;
- const daily=range?.horizons?.find(row=>row.horizon==='1D');
- const band=daily?.bands?.find(value=>value.sigma===1);
+ const daily=range?.horizons.find(row=>row.horizon==='1D');
+ const band=daily?.bands.find(value=>value.sigma===1);
  const net=p.gammaNet;
  const regime=number(net)?(net<0?'Negativo':net>0?'Positivo':'Equilibrado'):'Sin dato';
  const tone=number(net)?(net<0?'text-rose-300':net>0?'text-emerald-300':''):'';
@@ -465,8 +458,7 @@ function optionQuantPanel(m, p) {
  const ivDescription=(p.ivAtmMethod||'').split(' + ').filter(Boolean).map(method=>ivMethodLabels[method]||method).join(' · ');
  const methods={exact:'IV del vencimiento',total_variance_interpolation:'IV por interpolación de varianza',selected_expiry_proxy:'IV del vencimiento como aproximación'};
  const rangeValue=band?'±'+fmtNum(band.move,2)+' · '+fmtNum(band.movePct,2)+' %':'—';
- const rangeDetail=band?fmtNum(band.lower,2)+' a '+fmtNum(band.upper,2)+' · '+(methods[daily.ivBasis]||daily.ivBasis)+' · IV / √'+daily.annualPeriods:
-  esc(p.expectedRangeUnavailable||(m.ticker==='VIX'?'Requiere IV y forward del mismo vencimiento':'IV y referencia compatibles pendientes'));
+ const rangeDetail=band?fmtNum(band.lower,2)+' a '+fmtNum(band.upper,2)+' · '+methods[daily.ivBasis]:'IV y referencia compatibles pendientes';
  const stat=(title,value,detail='',color='',level=null)=>'<div class="rounded-lg border border-slate-700/70 p-3"'+
   (level!==null?' data-option-level="'+esc(title)+'" data-option-value="'+level+'"':'')+'><dt class="text-xs text-gray-400">'+title+'</dt><dd class="mt-1 text-lg font-bold tabular-nums '+color+'">'+value+'</dd>'+(detail?'<dd class="mt-1 text-xs text-gray-400">'+detail+'</dd>':'')+'</div>';
  const priceLevel=(label,value,fallback='')=>{
@@ -481,7 +473,7 @@ function optionQuantPanel(m, p) {
  const missingFlip=flipStatus.startsWith('No sign change')?(flipStatus.includes('30%')?'Sin cruce dentro de ±30 % de la referencia':'Sin cruce en el tramo modelado'):
   (Number.isFinite(p.gammaFlipCoveragePct)?fmtNum(p.gammaFlipCoveragePct,1)+' % del OI con IV utilizable. ':'')+
   esc(flipStatus&&flipStatus!=='Insufficient data'?flipStatus:'Faltan datos para calcular el cruce');
- const partial=p.partialGamma?.gammaNet!=null?'<details class="mt-3 text-xs"><summary>Cobertura del cálculo gamma</summary><p>'+fmtNum(p.partialGamma.gammaOiCoveragePct,1)+' % del OI informado. '+esc(p.partialGamma.reason)+'</p></details>':'';
+ const partial=p.partialGamma?.gammaNet!=null?'<p class="text-xs mt-3">GEX de la fracción calculable '+fmtCompactMoney(p.partialGamma.gammaNet)+' · '+fmtNum(p.partialGamma.gammaOiCoveragePct,1)+' % del OI informado. '+esc(p.partialGamma.reason)+'.</p>':'';
  const walls=[
   p.callWallOi>0?['Call Wall · OI',p.callWallOi]:['Call Wall · modelo',p.callWall],
   p.putWallOi>0?['Put Wall · OI',p.putWallOi]:['Put Wall · modelo',p.putWall],
@@ -490,36 +482,43 @@ function optionQuantPanel(m, p) {
  const expiry=p.contractCode?p.contractCode+(convention?' · '+convention:'')+' · '+p.expiration:p.expiration;
  const timestamp=range?.asOf||p.valuationAt||p.observedAt||m.asOf||'—';
  const source=p.source||range?.source||m.source||'—';
+ const observed=p.observedAt||(p.settlementModel?m.asOf:null);
+ const chainSource=p.source||m.source||'';
+ const channel=/eurex/i.test(chainSource)?'EUREX':/tradytics/i.test(chainSource)?null:'OPTIONS';
+ const status=p.retainedProfile||m.retainedChain?'Último válido conservado':null;
+ const chainStamp={source:chainSource,observed,channel,checked:m.fetchedAt,delay:m.delayMinutes,state:status};
+ const provenance=dataProvenance([
+  {...chainStamp,label:'OI y volumen de la cadena'},
+  {...chainStamp,label:'IV ATM',state:status||(!number(p.ivAtm)?'Sin IV utilizable':null)},
+  {...chainStamp,label:'GEX y Gamma Flip · modelo',observed:p.referencePriceObservedAt||observed,
+   state:status||(number(net)?'Modelado':p.partialGamma?'Modelo parcial':'Sin datos para el modelo')},
+  {label:'Movimiento esperado · modelo',source:range?.source||chainSource,observed:range?.asOf,
+   checked:m.fetchedAt,channel,delay:m.delayMinutes,state:status||(range?'Modelado':'Sin IV y referencia compatibles')},
+ ]);
  const stats='<p class="mb-3 text-xs text-gray-400">'+esc(expiry)+' · '+esc(source)+' · '+esc(timestamp)+(p.referencePriceObservedAt?' · Modelo con cierre de la misma sesión':'')+(number(spot)&&spot>0?' · Referencia '+fmtNum(spot,2):'')+'</p>'+
   '<dl class="grid grid-cols-2 gap-3 lg:grid-cols-3">'+
   stat('Movimiento esperado 1D · 1σ',rangeValue,rangeDetail)+
   stat('IV ATM del vencimiento',number(p.ivAtm)&&p.ivAtm>0?fmtNum(p.ivAtm,2)+' %':'—',esc(ivDescription||'Volatilidad anualizada'))+
-  stat('Interés abierto · contratos',number(p.totalOpenInterest)?fmtNum(p.totalOpenInterest,0):'—',
-   'Call '+fmtNum(p.callOi,0)+' · Put '+fmtNum(p.putOi,0))+
-  stat('GEX neto modelado',fmtCompactMoney(net),number(net)?esc(regime)+' · '+esc(units):
-   esc(p.partialGamma?.reason||p.gammaFlipStatus||'Cobertura insuficiente en este vencimiento'),tone)+
-  priceLevel('Gamma Flip',p.gammaFlip??p.zeroGamma,missingFlip)+walls.map(([label,value])=>priceLevel(label,value)).join('')+priceLevel('Max Pain',p.maxPain)+'</dl>';
+  stat('GEX neto modelado',fmtCompactMoney(net),esc(regime)+(number(net)?' · '+esc(units):''),tone)+
+  priceLevel('Gamma Flip',p.gammaFlip??p.zeroGamma,missingFlip)+walls.map(([label,value])=>priceLevel(label,value)).join('')+priceLevel('Max Pain',p.maxPain)+'</dl>'+provenance;
  const contributions=number(p.gammaPositive)&&number(p.gammaNegative)?
   '<p class="mt-3 text-xs text-gray-400">GEX positivo '+fmtCompactMoney(p.gammaPositive)+' · GEX negativo '+fmtCompactMoney(p.gammaNegative)+' · '+esc(units)+'</p>':'';
  const interpretation=net<0&&number(net)?
   'La gamma negativa puede amplificar movimientos en ambos sentidos si la cobertura del modelo representa el flujo real.':
   net>0&&number(net)?'La cobertura asociada a gamma positiva puede amortiguar movimientos si predomina ese flujo.':'El régimen gamma queda pendiente de una estimación con cobertura suficiente.';
  const guidance='<p class="mt-3 text-xs text-gray-400">'+interpretation+' El rango usa IV y plazo. El múltiplo indica la distancia del nivel respecto al movimiento de 1σ, sin incorporar el GEX al cálculo.</p>';
- const table=range?.horizons?.length?'<div class="overflow-x-auto mt-3"><table class="w-full text-xs"><thead><tr><th>Horizonte</th><th>IV utilizada</th><th>1σ</th><th>2σ</th><th>3σ</th></tr></thead><tbody>'+
+ const table=range?'<div class="overflow-x-auto mt-3"><table class="w-full text-xs"><thead><tr><th>Horizonte</th><th>IV utilizada</th><th>1σ</th><th>2σ</th><th>3σ</th></tr></thead><tbody>'+
   range.horizons.map(row=>'<tr><th scope="row" class="py-2">'+esc(row.horizon)+'</th><td>'+fmtNum(row.ivPct,2)+' % · '+esc(methods[row.ivBasis]||row.ivBasis)+'<br>'+esc(row.ivExpiries.join(' / '))+'</td>'+
   row.bands.map(b=>'<td class="py-2 px-2 whitespace-nowrap">'+fmtNum(b.lower,2)+' — '+fmtNum(b.upper,2)+'<br>±'+fmtNum(b.move,2)+' / '+fmtNum(b.movePct,2)+' %</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+
-  '<p class="text-xs mt-2">Referencia '+fmtNum(range.reference,2)+' · '+esc(range.asOf)+' · '+esc(range.source)+' · '+(p.referencePriceObservedAt?'cierre de referencia':range.anchor==='settlement_snapshot'?'cierre de liquidación':'estimación de la captura')+'. '+(range.horizons[0]?.annualPeriods===365?'1/7/30 días naturales.':'1/5/21 sesiones, base 252.')+' Vencimiento en ACT/365. Las bandas aritméticas son escenarios de IV.</p>':'<p class="text-xs mt-2">Rangos por IV pendientes de una captura con precio, volatilidad y vencimiento compatibles.</p>';
+  '<p class="text-xs mt-2">Referencia '+fmtNum(range.reference,2)+' · '+esc(range.asOf)+' · '+esc(range.source)+' · '+(p.referencePriceObservedAt?'cierre de referencia':range.anchor==='settlement_snapshot'?'cierre de liquidación':'estimación de la captura')+'. '+(range.horizons[0]?.annualPeriods===365?'1/7/30 días naturales.':'1/5/21 sesiones, base 252.')+' Vencimiento en ACT/365. Las bandas aritméticas son escenarios de IV.</p>':'<p class="text-xs mt-2">'+esc(p.expectedRangeReason||p.expectedRangeUnavailable||p.referencePriceStatus||'Rango por IV sin entradas verificables para esta captura.')+'</p>';
  const premium=straddle?'<p class="text-xs mt-2">Straddle ATM · strike '+fmtNum(straddle.strike,2)+' · prima media '+fmtNum(straddle.premium,2)+' ('+fmtNum(straddle.premiumPct,2)+' %) · equilibrio teórico '+fmtNum(straddle.lower,2)+' — '+fmtNum(straddle.upper,2)+'.</p>':'';
- const vx=macroDatabase.__squawkFlow?.vixTerm;
- const futures=m.ticker==='VIX'?(vx?.data?.contracts||[]).filter(row=>Number.isFinite(row.price)&&row.price>0&&row.expiration).slice(0,8):[];
- const curve=futures.length?'<details class="mt-3"><summary>Curva de futuros VX · '+esc(vx.data.asOfDate||'sin fecha')+'</summary><p class="text-xs mt-2">Fuente '+esc(vx.source||'SquawkFlow')+'. Los futuros mensuales no se trasladan a las opciones semanales ni se confunden con la IV de la cadena.</p><div class="overflow-x-auto"><table class="w-full text-xs mt-2"><thead><tr><th>Contrato VX</th><th>Vencimiento</th><th>Precio</th></tr></thead><tbody>'+futures.map(row=>'<tr><td>'+esc(row.symbol)+'</td><td>'+esc(row.expiration)+'</td><td>'+fmtNum(row.price,2)+'</td></tr>').join('')+'</tbody></table></div></details>':'';
  const advanced=[['DEX',p.dexProxy],['Vanna',p.vannaProxy],['Charm',p.charm],['Vega ATM',p.atmVega],['Skew 25Δ · puntos de IV',p.riskReversal25d]]
   .filter(([,v])=>Number.isFinite(v));
  const greekDetails=optionWorkspaceView()!=='map'&&advanced.length?'<details class="mt-3"><summary>Griegas y skew</summary><ul class="text-xs">'+
   advanced.map(([label,value])=>'<li>'+label+' · '+fmtCompactMoney(value)+'</li>').join('')+'</ul><p class="text-xs">Estimaciones del vencimiento. Véanse método y unidades en Datos y calidad.</p></details>':'';
  const scenario=p.gammaScenario?.length?'<details class="mt-3" data-gamma-scenario><summary>Gamma frente al precio hipotético · '+p.gammaScenario.length+' escenarios</summary><div data-gamma-plot style="height:300px" aria-label="Gamma modelada frente al precio hipotético"></div></details>':'';
  return '<article class="metric rounded-xl p-4" aria-label="Mapa del vencimiento seleccionado"><h2 class="font-bold mb-2">Rango esperado y niveles de opciones</h2>'+stats+contributions+partial+guidance+(optionWorkspaceView()==='volatility'?optionObservedVolatility(m,p):'')+
-  '<details class="mt-3"><summary>Fórmula, rangos por horizonte y straddle</summary><p class="text-xs mt-2">Movimiento 1σ = precio de referencia × IV anualizada × √(plazo en años).</p>'+table+premium+'</details>'+curve+greekDetails+scenario+'</article>';
+  '<details class="mt-3"><summary>Fórmula, rangos por horizonte y straddle</summary><p class="text-xs mt-2">Movimiento 1σ = precio de referencia × IV anualizada × √(plazo en años).</p>'+table+premium+'</details>'+greekDetails+scenario+'</article>';
 }
 
 document.addEventListener?.('toggle',async event=>{
@@ -590,8 +589,8 @@ renderOptionsSection=function(){
   '<p class="text-xs mt-2"><a class="underline" href="'+esc(sm.contractUrl)+'" target="_blank" rel="noopener noreferrer">Contrato EXSA en Eurex</a> · '+
   '<a class="underline" href="'+esc(sm.dividendUrl)+'" target="_blank" rel="noopener noreferrer">Calendario de distribuciones de iShares</a></p>':'';
  const settlementNotice=sm?'<div class="metric p-4 border border-amber-700/60"><b>Europa · '+esc(p.contractCode||'')+' · '+(sm.status==='derived'?'modelo diario de liquidación':Number.isFinite(p.ivAtm)?'IV de liquidación disponible · GEX sin dato':'modelo no disponible')+'</b><p class="text-sm text-gray-300 mt-2">'+(sm.status==='derived'?'GEX y Gamma Flip son estimaciones a fecha '+esc(p.observedAt)+', en '+esc(p.gexUnit||'EUR')+'. IV derivada de precios de liquidación, no griegas publicadas por Eurex. No son niveles intradía.':esc(sm.reason||p.gammaFlipStatus||'Faltan entradas verificables'))+'</p>'+(sm.status==='derived'?'<details class="mt-2 text-xs text-gray-400"><summary>Calidad y supuestos del cálculo</summary><p class="mt-2">'+esc(sm.method)+' · Cobertura OI '+fmtNum(sm.oiCoveragePct,1)+'% · '+sm.pairedStrikes+' pares call/put. Error de paridad '+fmtNum(sm.parityRmse,4)+' puntos. Multiplicador '+sm.multiplier+' EUR/punto.</p><p>Forward ajustado '+fmtNum(sm.forward,2)+' · descuento '+fmtNum(sm.discountFactor,6)+'. Tipos y carry implícitos en los precios; no expectativas oficiales del banco central. OI e IV por strike constantes, calls positivas y puts negativas como hipótesis; no posiciones observadas de dealers. ACT/365 por fechas; sin valoración intradía.</p></details>':'')+'</div>':'';
- const flipNote = p.gammaFlipStatus === 'Insufficient data' && Number.isFinite(coverage) && coverage < 90
-  ? `<p class="text-xs text-gray-400">Gamma Flip · ${esc(p.expiration||'')}: ${fmtNum(coverage,1)}% del interés abierto con datos utilizables. Mínimo del modelo: 90%.</p>`
+ const flipNote = p.gammaSample?.partial && Number.isFinite(coverage)
+  ? `<p class="text-xs text-amber-300">Gamma Flip modelado sobre muestra parcial · ${fmtNum(coverage,1)}% del OI informado. Cobertura cerca del precio ${fmtNum(p.gammaSample.nearSpotOiCoveragePct,1)}%. Consulta la sensibilidad en Datos y modelo.</p>`
   : '';
  const history=optionHistoryRows(m,p).slice(-21);
  const details='<details class="metric p-4 mt-4"><summary class="cursor-pointer text-sm font-bold">Datos, modelo y evolución · '+esc(p.expiration||'sin vencimiento')+'</summary><div class="grid md:grid-cols-2 gap-4 mt-4 text-sm"><div><b>Gamma Flip</b><p>'+esc(p.gammaFlipStatus||'No calculable con este snapshot')+'</p><p>Cobertura OI con IV: '+fmtNum(p.gammaFlipCoveragePct,1)+'%. Cruces: '+esc(roots||'ninguno calculable')+'.</p><p>'+esc(model?.method||'Sin modelo revalorado disponible')+'</p><p>Supuestos: r='+fmtNum(model?.rate,3)+'; q='+fmtNum(model?.dividendYield,3)+'. OI fijo, IV por strike constante; exposición estimada.</p><p>Sensibilidad: '+esc(p.gammaFlipSensitivity?JSON.stringify(p.gammaFlipSensitivity):'no disponible')+'</p></div><div><b>Put/Call y Max Pain</b><p>OI: '+fmtNum(p.putCallOi,2)+' · Volumen: '+fmtNum(p.putCallVolume,2)+'. Mismo vencimiento; no son señales automáticas de compra/venta.</p><p>Max Pain minimiza el pago intrínseco agregado del OI observado. Walls OI son concentraciones de contratos; GEX aplica gamma y un supuesto de signo.</p><p>IV ATM es la volatilidad del activo y vencimiento seleccionados, no el VIX. Datos: '+esc(m.asOf||'sin fecha')+' · '+esc(m.source||'sin fuente')+'</p></div></div>'+renderOptionsHistory(history)+'</details>';
@@ -731,7 +730,19 @@ renderDarkPoolSection=function(){
  if(window.__darkSource&&!sources.includes(window.__darkSource))window.__darkSource='';
  const sourceFilter='<div class="metric p-3 flex flex-wrap gap-4"><label>Fuente de las operaciones <select aria-label="Fuente de Dark Pools" onchange="window.__darkSource=this.value;renderContent()"><option value="">Todas</option>'+sources.map(source=>'<option '+(window.__darkSource===source?'selected ':'')+'value="'+esc(source)+'">'+esc(source)+'</option>').join('')+'</select></label><label><input type="checkbox" '+(window.__darkOptionOverlay?'checked':'')+' onchange="window.__darkOptionOverlay=this.checked;renderContent()"> Niveles de opciones del mismo activo</label></div>';
  const controls='<details class="metric p-4"><summary class="cursor-pointer text-sm">Dark pools · fechas y presentación</summary><div class="flex flex-wrap gap-4 mt-4 text-sm"><label>Desde <input type="date" value="'+esc(window.__darkFrom||'')+'" onchange="window.__darkFrom=this.value;renderContent()"></label><label>Hasta <input type="date" value="'+esc(window.__darkTo||'')+'" onchange="window.__darkTo=this.value;renderContent()"></label><label>Línea <input type="range" min="1" max="2" step="0.25" value="'+(window.__darkLineWidth||1)+'" onchange="window.__darkLineWidth=Number(this.value);renderContent()"></label><label>Opacidad <input type="range" min="0.2" max="1" step="0.05" value="'+(window.__darkOpacity??.65)+'" onchange="window.__darkOpacity=Number(this.value);renderContent()"></label><label>Texto <input type="range" min="10" max="15" value="'+(window.__darkLabelSize||11)+'" onchange="window.__darkLabelSize=Number(this.value);renderContent()"></label><label><input type="checkbox" '+(window.__darkHideLabels?'':'checked')+' onchange="window.__darkHideLabels=!this.checked;renderContent()"> Etiquetas</label></div></details><p class="text-xs text-gray-400">Precio: '+esc(a.ohlcObservedAt||'sin fecha OHLC')+' · '+esc(a.ohlcSource||'serie puntual')+' · Filas reportadas con precio y fecha: '+(a.prints||[]).filter(v7PrintRecord).length+'. Los agregados ATS no identifican compras o ventas individuales.</p>';
- return html.replace(/(<section id="sec-darkpool"[^>]*>)/,'$1'+timeframe+sourceFilter+controls+v7PrintCoverage(a,chosen,macroDatabase.__sourceWarnings?.INFOLIB_PRINTS)+tradyticsPanel(window.__darkPoolTicker,'dark')+v7ReportedPrintStats(a)+v7DarkClusterPanel(a)+v7CboePrintPanel());
+ const reported=(a.prints||[]).filter(v7PrintRecord);
+ const bySource=sources.map(source=>{
+  const rows=reported.filter(row=>row.source===source);
+  return {label:'Operaciones individuales',source,observed:rows.map(row=>row.timestamp).filter(Boolean).sort().at(-1),
+   channel:/infolib/i.test(source)?'INFOLIB_PRINTS':'DARK_PRINTS',state:a.dataStatus};
+ });
+ const provenance=dataProvenance([
+  ...bySource,
+  ...(!bySource.length?[{label:'Operaciones individuales',state:'Sin prints verificables',channel:'DARK_PRINTS'}]:[]),
+  {label:'Velas '+chosen,source:frames[chosen]?.source||a.ohlcSource,observed:frames[chosen]?.observedAt||a.ohlcObservedAt,
+   channel:'OHLC',state:'Retrasado'},
+ ]);
+ return html.replace(/(<section id="sec-darkpool"[^>]*>)/,'$1'+timeframe+sourceFilter+controls+v7PrintCoverage(a,chosen,macroDatabase.__sourceWarnings?.INFOLIB_PRINTS)+provenance+tradyticsPanel(window.__darkPoolTicker,'dark')+v7ReportedPrintStats(a)+v7DarkClusterPanel(a)+v7CboePrintPanel());
 };
 
 const v7Sentiment=renderCryptoBondSection;

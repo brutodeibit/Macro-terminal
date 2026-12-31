@@ -31,13 +31,13 @@ vm.runInContext(html.slice(start,end),ctx);
  for(const id of ['sec-options','opt-gex-chart','opt-oi-chart','opt-term-chart'])nodes.set(id,elem(id));
  // Provider expiry/outage must not turn a presentation test into a global data gate.
  const expiry=days=>new Date(Date.now()+days*86400000).toISOString().slice(0,10);
- ctx.optionFixture={ticker:'TEST',asOf:new Date().toISOString(),spot:100,profiles:[{expiration:expiry(7),ivAtm:.8,maxPain:100,gammaNet:5,gammaFlip:99,callWallOi:102,putWallOi:98,strikeMap:[{strike:98,gex:-10,putOi:100},{strike:102,gex:15,callOi:150}]},{expiration:expiry(30),ivAtm:1.2}]};
+ ctx.optionFixture={ticker:'TEST',asOf:new Date().toISOString(),spot:100,profiles:[{expiration:expiry(7),ivAtm:.8,maxPain:100,gammaFlip:99,callWallOi:102,putWallOi:98,strikeMap:[{strike:98,gex:-10,putOi:100},{strike:102,gex:15,callOi:150}]},{expiration:expiry(30),ivAtm:1.2}]};
  vm.runInContext("window.__optTicker='TEST'; __drawOptionsCharts(optionFixture,optionFixture.profiles[0])",ctx);
  await new Promise(setImmediate);
  const term=plots.find(p=>p.id==='opt-term-chart');assert(term);assert(term.data[0].y.every(v=>v>0&&v<500));
  assert.equal(term.data[0].y[0],.8,'Sub-3% IV must stay in percent units');
  assert(!nodes.get('opt-term-chart').innerHTML.includes('Cargando'));
- assert.notEqual(plots.find(p=>p.id==='opt-gex-chart').layout.annotations.find(a=>a.text.startsWith('Max Pain')).y,plots.find(p=>p.id==='opt-gex-chart').layout.annotations.find(a=>a.text.startsWith('Spot')).y);
+ assert.notEqual(plots.find(p=>p.id==='opt-gex-chart').layout.annotations.find(a=>a.text.startsWith('Max Pain')).y,plots.find(p=>p.id==='opt-gex-chart').layout.annotations.find(a=>a.text.startsWith('Referencia')).y);
  const oiPlot=plots.find(p=>p.id==='opt-oi-chart');
  assert(oiPlot.layout.annotations.some(a=>a.text.startsWith('Call Wall')));
  assert(oiPlot.layout.annotations.some(a=>a.text.startsWith('Put Wall')));
@@ -45,7 +45,8 @@ vm.runInContext(html.slice(start,end),ctx);
  const previousCount=plots.length;
  vm.runInContext("optionFixture.profiles[0].gammaNet=null;__drawOptionsCharts(optionFixture,optionFixture.profiles[0])",ctx);
  await new Promise(setImmediate);
- assert(!plots.slice(previousCount).some(p=>p.id==='opt-gex-chart'));
+ // Per-strike exposure may be available even when aggregate GEX is unavailable.
+ assert(plots.slice(previousCount).some(p=>p.id==='opt-gex-chart'));
  assert(plots.slice(previousCount).some(p=>p.id==='opt-oi-chart'));
  const dark=elem('dark-test');dark.classList.contains=c=>c==='dp-chart-wrap';
  await ctx.__loadPlotly().then(p=>p.newPlot(dark,[{x:[1,2],y:[100,101]}],{height:520,xaxis:{},yaxis:{}},{}));

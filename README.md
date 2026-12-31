@@ -53,9 +53,61 @@ abierta; los resultados quedan en el ordenador y no publican Pages.
 El selector local permite consultar todos los grupos o recalcular sin red. Hay un cooldown de 15 minutos por fuente, incluso cuando se solapan grupos. En Pages, «Consultar fuentes ahora» abre el workflow autenticado con selección de grupo; «Cargar última publicación» solo descarga el snapshot. No hay intermediario remoto desplegado.
 Estado, pruebas y limitaciones: [diagnóstico del 22/11](docs/REFRESCO_Y_COBERTURA_20261122.md).
 
+### Cobertura de opciones
 
-## Publicación y respaldo
+La [matriz de cobertura](docs/COBERTURA_OPCIONES_20261213.md) documenta el
+resultado por fuente, los contratos de Eurex, el modelo de futuros y
+el formato del fichero de importación privada. Para reproducir el
+detalle por vencimiento, ejecuta `python scripts/options_coverage.py SNAPSHOT --detail`.
 
-La versión de referencia es `index.html` en https://brutodeibit.github.io/Macro-terminal/. Los cambios aprobados se integran en esa web. Las ramas de trabajo sirven para comprobarlos antes de publicar.
+### Tradytics privado
 
-Antes de publicar se guarda una referencia recuperable de la versión pública. Una vez verificada la nueva versión, se actualiza el respaldo de referencia. Se conservan el historial de Git y los cambios recientes. Las claves y los datos privados de proveedores permanecen fuera del repositorio público.
+El [servidor local](scripts/source_refresh_server.py) recoge la sesión estadounidense
+con la clave de cuenta disponible en la variable de proceso `TRADYTICS_API_KEY`.
+Revisa el calendario de Nueva York cada 30 minutos mientras el servicio está activo.
+A partir de las 19:00 de Nueva York solicita ese cierre. La respuesta de SPY debe
+confirmar la sesión antes de solicitar el resto. Los fines de semana conserva la
+última sesión válida. El trabajo local queda acotado a 45 intentos
+diarios UTC con un intervalo mínimo de 16 segundos. El límite de
+Tradytics se comparte con otros clientes de esa misma cuenta.
+
+Opciones muestra la exposición de Tradytics y permite abrir su cadena al cierre en los gráficos. La capa del SDK requiere el paquete opcional `tradytics` en el Python del servidor local.
+Dark Pools muestra concentraciones de 1, 5 y 21 sesiones según el ETF, además de agregados diarios en SPY, QQQ y GLD.
+El perfil 0DTE de SPX queda fechado como histórico. La clave permanece en el
+servidor y la caché SQLite en el directorio de datos del usuario, fuera del
+repositorio. El proceso de GitHub Pages continúa con sus fuentes públicas.
+La licencia Free es para uso personal. La ruta de prints individuales de la
+guía anterior no aparece en OpenAPI y requiere validación autenticada aparte.
+[OpenAPI](https://tradytics.com/api/public/v1/openapi.json) · [Cuotas y licencia](https://tradytics.com/docs/pricing)
+
+### Automatización local de opciones
+
+La tarea de Windows `MacroMonitor-Local-Auto` arranca el servicio al iniciar
+sesión y comprueba su ejecución cada 15 minutos. El servicio requiere
+`--automatic` para consultar las fuentes públicas vencidas cada hora de lunes
+a viernes. Las fuentes públicas de opciones se consultan en la carga diaria.
+Las políticas individuales de caché evitan repetir descargas.
+La cuenta de Tradytics conserva un máximo de 45 intentos diarios UTC.
+El mapa diario de todos los símbolos estadounidenses configurados se prepara
+a partir de las 00:01 de Europe/Madrid, de lunes a viernes. El lunes
+recoge el cierre del viernes y el viernes por la mañana el cierre del jueves.
+El viernes hay una captura adicional tras el cierre, desde las 17:30 de
+Nueva York para fuentes públicas y las 19:00 para Tradytics. Si el servicio
+arranca durante el fin de semana, recupera la captura pendiente del viernes.
+Incluye exposición para índices/ETF/acciones, cadenas prioritarias y el 0DTE
+del día cerrado. Eurex y Deribit conservan sus recolectores. No hay un lote
+intradía adicional automático: el usuario puede consultar Tradytics durante
+la sesión y el botón manual sigue respetando la cuota compartida.
+
+La tarea necesita Windows encendido, conexión e inicio de sesión del usuario
+que cifró la clave. Tras suspensión se recupera con StartWhenAvailable.
+La comprobación de Codex está programada a las 00:01 de Madrid, de lunes
+a viernes, para verificar el mapa que se usa al empezar el día.
+La caché y las claves de Tradytics quedan fuera del repositorio.
+
+La ruta actual de contratos omite precio y bid/ask. El panel puede calcular
+un escenario europeo equivalente utilizando su IV y un cierre de referencia
+fechado en la misma sesión, conservando el origen y los supuestos. Una muestra
+paginada conserva sus strikes e IV, mientras el agregado queda sin calcular.
+El 0DTE de SPX es un modelo del proveedor; el de SPY y QQQ representa exposición
+sobre flujo direccional de opciones, con metodología identificada.

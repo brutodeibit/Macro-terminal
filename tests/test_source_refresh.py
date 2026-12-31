@@ -57,6 +57,24 @@ class SourceRefreshTests(unittest.TestCase):
         manager.start('recalculate');self.finish(manager)
         self.assertEqual(seen[-1],[])
 
+    def test_automatic_market_refresh_keeps_the_daily_options_slot(self):
+        seen = []
+
+        def runner(work, sources, progress):
+            seen.append(sources)
+
+        manager = RefreshManager(self.root, runner)
+        manager.start('options', automatic=True, options_day='2026-12-14')
+        self.finish(manager)
+        self.assertEqual(manager.status()['optionsDay'], '2026-12-14')
+        self.assertEqual(seen[0], ['SQUAWK', 'OPTIONS', 'EUREX', 'INDEX_CANDLES'])
+        manager.start('all', automatic=True)
+        self.finish(manager)
+        self.assertNotIn('OPTIONS', seen[1])
+        self.assertNotIn('EUREX', seen[1])
+        self.assertIn('RISK', seen[1])
+        self.assertEqual(json.loads(self.feed.read_text())['localOptionsRefreshDay'], '2026-12-14')
+
     def test_failed_collection_preserves_previous_snapshot(self):
         def runner(work, *_):
             (work / self.feed.name).write_text('{invalid')
@@ -91,6 +109,11 @@ class SourceRefreshTests(unittest.TestCase):
             with self.assertRaises(HTTPError) as error:
                 urlopen(Request(url, data=b'{}', headers={'Content-Type': 'application/json'}))
             self.assertEqual(error.exception.code, 403)
+            private_url = url.replace('/api/refresh','/api/private-tradytics?symbol=SPY')
+            with self.assertRaises(HTTPError) as error:
+                urlopen(Request(private_url, headers={'Origin': 'https://brutodeibit.github.io'}))
+            self.assertEqual(error.exception.code, 403)
+            self.assertIsNone(error.exception.headers.get('Access-Control-Allow-Origin'))
             request = Request(url, data=b'{"group":"unknown"}', headers={
                 'Content-Type': 'application/json', 'X-Macro-Refresh': '1',
                 'Origin': 'https://brutodeibit.github.io'})
@@ -102,6 +125,24 @@ class SourceRefreshTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+
+    def test_same_day_reference_survives_rollover_without_using_a_new_quote(self):
+        from unittest.mock import patch
+        cache = self.root/'private.db'
+        manager = RefreshManager(self.root)
+        def snapshot(when,price):
+            self.feed.write_text(json.dumps({'options':{'markets':[{
+                'ticker':'NDX','source':'test','spot':price,'quoteObservedAt':when}]}}))
+            manager.indexed_snapshot=None
+        with patch('scripts.source_refresh_server.tradytics.cache_path', return_value=cache):
+            snapshot('2025-01-03T21:15:00Z',100)
+            self.assertEqual(manager.reference('NDX','2025-01-03')['spot'],100)
+            snapshot('2025-01-06T18:15:00Z',150)
+            self.assertEqual(manager.reference('NDX','2025-01-06'),{})
+            snapshot('2025-01-06T21:15:00Z',101)
+            self.assertEqual(manager.reference('NDX','2025-01-03')['spot'],100)
+            self.assertEqual(manager.reference('NDX','2025-01-06')['spot'],101)
+            self.assertEqual(manager.reference('QQQ','2025-01-03'),{})
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,5 +1,8 @@
 """Official curves: observed benchmarks and explicitly identified official estimates."""
 import csv
+import math
+from email.utils import parsedate_to_datetime
+import xml.etree.ElementTree as ET
 import io
 import re
 import zipfile
@@ -319,6 +322,54 @@ def switzerland(feed):
     store_curve(feed, 'ch', rows, 'Swiss National Bank · Confederation spot curve', url,
                 'Official estimated zero-coupon Swiss Confederation curve. Daily observations published with delay; EUR and corporate borrower categories excluded.',
                 status='estimated')
+
+
+SNB_DAILY_RSS = 'https://www.snb.ch/public/rss/en/interestRates'
+
+
+def parse_snb_daily_10y(text):
+    """Select the SNB R10 spot rate, never SARON or the policy rate."""
+    ns = {'cb':'http://www.cbwiki.net/wiki/index.php/Specification_1.2/'}
+    root = ET.fromstring(text)
+    for item in root.findall('./channel/item'):
+        stats = item.find('cb:statistics',ns)
+        if stats is None or stats.findtext('cb:country',namespaces=ns) != 'CH':
+            continue
+        rate = stats.find('cb:interestRate',ns)
+        if rate is None or rate.findtext('cb:rateName',namespaces=ns) != 'R10':
+            continue
+        if rate.findtext('cb:observation/cb:unit',namespaces=ns) != 'percent':
+            continue
+        day = date.fromisoformat(rate.findtext('cb:observationPeriod/cb:period',default='',namespaces=ns))
+        value = float(rate.findtext('cb:observation/cb:value',default='',namespaces=ns))
+        if not math.isfinite(value):
+            raise ValueError('SNB R10 nonfinite value')
+        published = parsedate_to_datetime(item.findtext('pubDate','')).astimezone(timezone.utc)
+        now = datetime.now(timezone.utc)
+        if day > now.date() or published > now or published.date()<day:
+            raise ValueError('SNB R10 invalid observation or publication date')
+        return day.isoformat(),value,published.isoformat()
+    raise ValueError('SNB RSS: CHF R10 not found')
+
+
+def swiss_daily_10y(feed):
+    # The daily benchmark can advance before SNB publishes the complete curve.
+    # Preserve the coherent curve and its history for spreads and period changes.
+    day,value,published = parse_snb_daily_10y(api.get(SNB_DAILY_RSS).text)
+    bonds = feed['economies']['ch'].setdefault('bonds',{})
+    tenors = bonds.setdefault('tenors',[])
+    current = next((r for r in tenors if r['term']=='10Y'),None)
+    if current and day <= (current.get('observedAt') or ''):
+        return
+    row = {'term':'10Y','yield':f'{value:.3f}%','observedAt':day,'publishedAt':published,
+           'fetchedAt':datetime.now(timezone.utc).isoformat(),'source':'Swiss National Bank · daily R10',
+           'sourceUrl':SNB_DAILY_RSS,'unit':'percent','status':'estimated','isKey':True,
+           'methodology':'SNB daily 10Y spot benchmark; full curve and spread use the latest common curve date.',
+           'change1dBp':None,'change5sBp':None,'change21sBp':None,'changeYtdBp':None}
+    if current:
+        tenors[tenors.index(current)]=row
+    else:
+        tenors.append(row)
 
 
 def parse_bundesbank_csv(text, term):

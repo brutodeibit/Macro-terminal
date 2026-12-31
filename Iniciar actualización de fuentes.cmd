@@ -1,21 +1,22 @@
 @echo off
 setlocal
-cd /d "%~dp0"
-if not exist ".venv\Scripts\python.exe" (
-  py -3 -m venv .venv
-  if errorlevel 1 goto error
+set "monitorRoot=%~dp0"
+if exist "%~dp0.worktrees\finish-20261201\v7_tradytics_private.py" set "monitorRoot=%~dp0.worktrees\finish-20261201\"
+cd /d "%monitorRoot%"
+python -c "import requests, bs4, lxml, tradytics" >nul 2>&1
+if not errorlevel 1 (
+  set "monitorPython=python"
+  goto ready
 )
-".venv\Scripts\python.exe" -c "import requests, bs4, lxml" >nul 2>&1
-if errorlevel 1 (
-  ".venv\Scripts\python.exe" -m pip install -r requirements.txt
-  if errorlevel 1 goto error
+if exist "%~dp0.venv\Scripts\python.exe" (
+  set "monitorPython=%~dp0.venv\Scripts\python.exe"
+  goto ready
 )
-echo Mantén esta ventana abierta para actualizar desde el monitor.
-start "" "http://127.0.0.1:8766/"
-".venv\Scripts\python.exe" scripts\source_refresh_server.py
-goto end
-:error
-echo No se pudo preparar el servicio. Comprueba Python y tu conexión.
+echo No se encuentra Python con las dependencias del monitor.
 pause
-:end
+exit /b 1
+:ready
+echo Macro Monitor local: http://127.0.0.1:8766/
+echo Codigo activo: %monitorRoot%
+"%monitorPython%" scripts\source_refresh_server.py --automatic
 endlocal

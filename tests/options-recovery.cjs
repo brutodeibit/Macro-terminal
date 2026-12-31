@@ -44,6 +44,11 @@ assert.match(history,/5[.,]?320|5320/);
 assert.match(history,/1\.2M/);
 assert(!history.includes('1111')&&!history.includes('2222'));
 assert.equal(ctx.profile.gammaFlip,null,'Historical fallback does not overwrite the current profile');
+ctx.history.profiles=[ctx.profile];
+for(const archived of ctx.history.lastValidProfiles) archived.historicalOnly=true;
+vm.runInContext("window.__optTenor='all'",ctx);
+assert.equal(vm.runInContext('optionsUsableProfiles(history).length',ctx),1);
+assert.match(vm.runInContext('optionRecoveryArchive(history)',ctx),/HISTÓRICO/);
 
 ctx.scopes={ticker:'SPX',profiles:[
  {expiration:day(7),contractCode:'SPX',totalOpenInterest:10000},
@@ -62,6 +67,10 @@ ctx.privateChain={ticker:'NDX',source:'private',profiles:[
 vm.runInContext('macroDatabase.__options={markets:[original]};window.__optSources={};window.__privateOptionChains={NDX:privateChain};window.__optExpiration=null;',ctx);
 const calc=code=>vm.runInContext(code,ctx);
 assert.equal(calc('optionSourceView(original).source'),'private');
+ctx.original.profiles[1].gammaFlip=120;
+ctx.original.profiles[1].gammaNet=1200;
+ctx.original.profiles[1].expectedRanges={};
+assert.equal(calc('optionSourceView(original).source'),'private','Same-session Tradytics chain has priority over Yahoo metrics');
 assert.equal(calc('optionExpiryChoices(optionSourceView(original)).length'),3);
 calc('window.__optExpiration=optionProfileKey(original.profiles[1])');
 assert.equal(calc('optionsSelectedProfile(optionSourceView(original)).gammaFlip'),100);

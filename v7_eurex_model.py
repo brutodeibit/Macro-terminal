@@ -88,7 +88,7 @@ def settlement_model(rows, spot, observed_day, expiration, code):
     try:
         if code == 'EXSA':
             meta.update(exerciseStyle='American', multiplier=100, currency='EUR',
-                        contractUrl='https://www.eurex.com/ex-en/markets/etf-etc/eqt-idx-etfs/iShares-STOXX-Europe-600-UCITS-DE-Options-70302',
+                        contractUrl='https://www.eurex.com/ex-en/markets/etf-etc/eqt-idx-etfs/iShares-STOXX-Europe-600-UCITS-DE-Options-946866',
                         dividendUrl='https://www.ishares.com/de/privatanleger/de/wissen-service/service/dividendenkalender')
             if observed_day == '2026-11-20' and expiration.date().isoformat() in {'2026-12-18', '2027-01-15'}:
                 meta['scheduledExDate'] = '2026-12-15'
@@ -96,6 +96,15 @@ def settlement_model(rows, spot, observed_day, expiration, code):
                                  'Falta el importe verificable a fecha de liquidación (20/11).')
             raise ValueError('Opciones americanas sobre un ETF con distribuciones. '
                              'Faltan el calendario y los importes verificados para valorar el ejercicio anticipado.')
+        if code in {"EXS1", "EUN2"}:
+            meta.update(exerciseStyle="American", multiplier=100, currency="EUR")
+            raise ValueError("Opción americana de ETF. Sin entradas verificadas de carry y distribuciones "
+                             "para valorar el ejercicio anticipado en la fecha de liquidación.")
+        if code in {"OGBS","OGBM","OGBL","OGBX"}:
+            meta.update(exerciseStyle="American",multiplier=1000,currency="EUR",
+                        premiumSettlement="futures-style")
+            raise ValueError("Ejercicio americano y prima futures-style. Faltan el futuro entregable "
+                             "y su precio sincronizado para valorar la serie con un modelo americano.")
         if code not in CONTRACTS:
             raise ValueError('Exercise style/model not validated for this contract')
         if not number(spot) or spot <= 0:
@@ -136,8 +145,6 @@ def settlement_model(rows, spot, observed_day, expiration, code):
         if coverage is None:
             raise ValueError('Sin interés abierto positivo reportado en la cadena')
         # Require enough OI for the entire exposure profile, not just the root.
-        if coverage < .9:
-            raise ValueError('Less than 90% of reported OI has identifiable settlement IV')
         if len({r['type'] for r in valid if r['openInterest'] > 0}) < 2:
             raise ValueError('Se requiere interés abierto valorizable en calls y puts')
         result.update(gamma_flip(model_rows, spot, years, fit['rate'], fit['dividendYield'], multiplier))
@@ -149,6 +156,7 @@ def settlement_model(rows, spot, observed_day, expiration, code):
             z[side+'Oi'] += r['openInterest']
             z[side+'Volume'] += r.get('volume') or 0
         positive = negative = 0.0
+        gamma_by_side = {'C':{}, 'P':{}}
         for r in valid:
             vol = r['iv'] * math.sqrt(years)
             d1 = math.log(forward / r['strike']) / vol + vol / 2
@@ -160,13 +168,26 @@ def settlement_model(rows, spot, observed_day, expiration, code):
                 negative += value
             z = strikes[r['strike']]
             z['gex'] = (z['gex'] or 0) + value
+            side = gamma_by_side[r['type']]
+            if value:
+                side[r['strike']] = side.get(r['strike'], 0) + abs(value)
         # An uncovered strike remains missing even when total OI coverage passes.
         covered_keys = {(r['type'], r['strike']) for r in valid}
         for r in rows:
             if r['openInterest'] > 0 and (r['type'], r['strike']) not in covered_keys:
                 strikes[r['strike']]['gex'] = None
+        if coverage < .9:
+            meta.update(status='partial', reason='Menos del 90% del OI tiene IV de liquidación identificable para el GEX agregado')
+            result.update(partialGamma={'gammaNet':positive+negative, 'gammaPositive':positive,
+                          'gammaNegative':negative, 'gammaOiCoveragePct':meta['oiCoveragePct'],
+                          'reason':meta['reason']},
+                          strikeMap=sorted(strikes.values(),key=lambda r:r['strike']),
+                          gexUnit='EUR per 1% underlying move', gexCurrency='EUR')
+            return result
         result.update(gammaPositive=positive, gammaNegative=negative,
                       gammaNet=positive+negative, gammaTotal=positive+negative,
+                      callWall=max(gamma_by_side['C'],key=gamma_by_side['C'].get,default=None),
+                      putWall=max(gamma_by_side['P'],key=gamma_by_side['P'].get,default=None),
                       gammaRegime='MODELED · settlement-derived · partial coverage' if coverage < 1 else 'MODELED · settlement-derived',
                       gammaEffect='Daily scenario; not an intraday hedge-flow observation',
                       strikeMap=sorted(strikes.values(), key=lambda r: r['strike']),

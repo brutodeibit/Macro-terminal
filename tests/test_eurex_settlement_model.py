@@ -33,6 +33,8 @@ class SettlementModelTests(unittest.TestCase):
         self.assertEqual(result['providerGreeksCoveragePct'],0)
         self.assertEqual(result['gammaFlipCoveragePct'],100)
         self.assertLess(result['gammaNet'],0)
+        self.assertAlmostEqual(result['callWall'],100)
+        self.assertAlmostEqual(result['putWall'],100)
 
     def test_contract_multiplier_changes_exposure_not_root(self):
         a,b = self.model(fixture(),'OESX'), self.model(fixture(),'ODAX')

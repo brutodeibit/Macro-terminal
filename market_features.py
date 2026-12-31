@@ -62,13 +62,13 @@ def _option_gex(calls,puts,spot):
   v=float(x.get("openInterest",0) or 0)*float(x.get("gamma",0) or 0)*scale
   by_strike[strike]=by_strike.get(strike,0.0)+v
   posZones.append({"strike":x.get("strike"),"gamma":v})
-  if callWall is None or v>callWall["gamma"]: callWall={"strike":x.get("strike"),"gamma":v}
+  if v>0 and (callWall is None or v>callWall["gamma"]): callWall={"strike":x.get("strike"),"gamma":v}
  for x in puts:
   strike=float(x.get("strike") or 0)
   v=-float(x.get("openInterest",0) or 0)*float(x.get("gamma",0) or 0)*scale
   by_strike[strike]=by_strike.get(strike,0.0)+v
   negZones.append({"strike":x.get("strike"),"gamma":v})
-  if putWall is None or abs(v)>abs(putWall["gamma"]): putWall={"strike":x.get("strike"),"gamma":v}
+  if v<0 and (putWall is None or v<putWall["gamma"]): putWall={"strike":x.get("strike"),"gamma":v}
  vals=sorted(by_strike.items())
  net=sum(v for _,v in vals); pos=sum(v for _,v in vals if v>0); neg=sum(v for _,v in vals if v<0)
  # Public-chain gamma-flip proxy: the strike where cumulative signed GEX crosses zero.
@@ -93,9 +93,44 @@ def _option_gex(calls,puts,spot):
   "negativeZones":sorted(negZones,key=lambda x:abs(x["gamma"]),reverse=True)[:8]
  }
 
-def _option_summary(rows,spot,expiration,oi_prev=None):
+def _option_atm_iv(calls, puts, spot):
+ # A same-expiry estimate may use observed neighbouring strikes. A missing
+ # wing is never extrapolated and this estimate does not replace contract IVs.
+ if not spot or not math.isfinite(spot) or spot <= 0:
+  return None, None, 0
+ values=[]; methods=[]; near_count=0
+ for side in (calls, puts):
+  eligible=sorted((r['strike'],r['iv'],r.get('ivSource') or 'contract_iv') for r in side
+   if isinstance(r.get('iv'),(int,float)) and 0<r['iv']<3 and .95<=r['strike']/spot<=1.05)
+  nearby=[row for row in eligible if abs(row[0]/spot-1)<=.02]
+  near_count+=len(nearby)
+  if nearby:
+   _, iv, source=min(nearby,key=lambda row:abs(row[0]-spot))
+   values.append(iv);methods.append(source)
+  elif eligible and eligible[0][0]<spot<eligible[-1][0]:
+   lo=max(row for row in eligible if row[0]<spot)
+   hi=min(row for row in eligible if row[0]>spot)
+   weight=math.log(spot/lo[0])/math.log(hi[0]/lo[0])
+   values.append(math.sqrt((1-weight)*lo[1]**2+weight*hi[1]**2))
+   methods.append('estimated_strike_interpolation')
+ return (sum(values)/len(values) if values else None,
+         ' + '.join(dict.fromkeys(methods)) or None,near_count)
+
+
+def _partial_gamma(profile, reason):
+ # Partial totals must travel with the denominator and cannot substitute for
+ # the published aggregate, its regime, its walls or a crossing.
+ if profile.get('partialGamma') is None and profile.get('gammaNet') is not None:
+  profile['partialGamma']={key:profile.get(key) for key in
+   ('gammaNet','gammaPositive','gammaNegative','gammaOiCoveragePct')}
+ if profile.get('partialGamma'):
+  profile['partialGamma']['reason']=reason
+
+
+def _option_summary(rows,spot,expiration,oi_prev=None,*,valuation_time=None,reprice=None):
+ valuation_time=valuation_time or datetime.now(timezone.utc)
  calls=[x for x in rows if x.get("type")=="C"]; puts=[x for x in rows if x.get("type")=="P"]
- ex=max(0,(expiration-datetime.now(timezone.utc)).total_seconds()/86400.0)
+ ex=max(0,(expiration-valuation_time).total_seconds()/86400.0)
  co=sum(float(x.get("openInterest",0) or 0) for x in calls); po=sum(float(x.get("openInterest",0) or 0) for x in puts)
  cv=sum(float(x.get("volume",0) or 0) for x in calls); pv=sum(float(x.get("volume",0) or 0) for x in puts)
  gamma_coverage=sum(x.get("gamma") is not None for x in rows)/len(rows) if rows else 0
@@ -103,10 +138,10 @@ def _option_summary(rows,spot,expiration,oi_prev=None):
  iv_coverage=sum((x.get("ivDataAvailable") if "ivDataAvailable" in x else (x.get("iv") is not None and float(x.get("iv") or 0)>0)) for x in rows)/len(rows) if rows else 0
  gp=_option_gex(calls,puts,spot)
  # Opt-in until the V7 preview has been validated; production calculations stay unchanged.
- if os.getenv('MACRO_V7') == '1':
+ model_enabled=reprice if reprice is not None else os.getenv('MACRO_V7')=='1'
+ if model_enabled:
   from v7_quant import gamma_flip
-  valuation_time=datetime.now(timezone.utc)
-  model_rows=[dict(x,yearsToExpiry=(x['expiration']-valuation_time).total_seconds()/31536000 if isinstance(x.get('expiration'),datetime) else ex/365.0) for x in rows]
+  model_rows=[dict(x,iv=x.get('modelIv',x.get('iv')),yearsToExpiry=(x['expiration']-valuation_time).total_seconds()/31536000 if isinstance(x.get('expiration'),datetime) else ex/365.0) for x in rows]
   gp.update(gamma_flip(model_rows,spot,ex/365.0))
  total_oi=co+po
  gamma_oi=sum(float(x.get('openInterest') or 0) for x in rows if x.get('gamma') is not None and math.isfinite(float(x['gamma'])) and x.get('oiDataAvailable',True))
@@ -114,13 +149,11 @@ def _option_summary(rows,spot,expiration,oi_prev=None):
  above_oi=sum(float(x.get("openInterest",0) or 0) for x in rows if float(x.get("strike") or 0)>spot)
  below_oi=sum(float(x.get("openInterest",0) or 0) for x in rows if float(x.get("strike") or 0)<spot)
  at_oi=max(0,total_oi-above_oi-below_oi)
- atm=sorted(rows,key=lambda x:abs(float(x.get("strike") or 0)-spot))[:4]
- ivs=[float(x.get("iv") or 0) for x in atm if float(x.get("iv") or 0)>0]
- iv_atm=sum(ivs)/len(ivs) if ivs else None
- if iv_atm and iv_atm>3:iv_atm/=100.0
- atm_row=atm[0] if atm else {}
+ atm_row=min(rows,key=lambda x:abs(x["strike"]-spot),default={})
+ iv_atm,iv_atm_method,atm_iv_contracts=_option_atm_iv(calls,puts,spot)
  atm_delta=atm_row.get("delta");atm_gamma=atm_row.get("gamma");atm_vanna=atm_row.get("vanna");atm_charm=atm_row.get("charm")
- expected=spot*iv_atm*math.sqrt(max(ex,0)/365.0) if iv_atm and ex>0 else None
+ from expected_move import expected_move, atm_straddle
+ expected=expected_move(spot,iv_atm,ex,365)["move"] if iv_atm and math.isfinite(iv_atm) and ex>0 and math.isfinite(spot) and spot>0 else None
  max_pain=_max_pain(calls,puts)
  dex=None;vanna=None;charm_vals=[];gex_by=[]
  for x in rows:
@@ -133,7 +166,7 @@ def _option_summary(rows,spot,expiration,oi_prev=None):
    if vp is not None:vanna=(vanna or 0)+oi*vp*100.0
   if x.get("charm") is not None:charm_vals.append(oi*float(x["charm"])*100.0)
   sign=1 if x.get("type")=="C" else -1
-  gex_by.append({"strike":x.get("strike"),"gex":sign*oi*gamma*(spot**2)*0.01*100.0 if x.get("gamma") is not None or (oi==0 and x.get("oiDataAvailable",True)) else None,"oi":oi,"volume":float(x.get("volume",0) or 0),"type":x.get("type")})
+  gex_by.append({"strike":x.get("strike"),"gex":sign*oi*gamma*(spot**2)*0.01*100.0 if x.get("gamma") is not None or (oi==0 and x.get("oiDataAvailable",True)) else None,"oi":oi,"volume":float(x.get("volume",0) or 0),"ivPct":iv*100 if 0<iv<3 else None,"type":x.get("type")})
  oi_delta=None;largest_oi_change=None
  if oi_prev:
   oi_delta=sum(float(x.get("openInterest",0) or 0)-float(oi_prev.get(x.get("key"),0) or 0) for x in rows)
@@ -160,6 +193,8 @@ def _option_summary(rows,spot,expiration,oi_prev=None):
   if k is None:continue
   key=str(k); a=strike_map.setdefault(key,{"strike":k,"gex":0.0,"callOi":0.0,"putOi":0.0,"callVolume":0.0,"putVolume":0.0})
   a["gex"]=a["gex"]+float(z["gex"]) if a["gex"] is not None and z.get("gex") is not None else None
+  if z.get('ivPct') is not None and z.get('type') in ('C','P'):
+   a['callIvPct' if z['type']=='C' else 'putIvPct']=z['ivPct']
   if z.get("type")=="C":a["callOi"]+=float(z.get("oi") or 0);a["callVolume"]+=float(z.get("volume") or 0)
   else:a["putOi"]+=float(z.get("oi") or 0);a["putVolume"]+=float(z.get("volume") or 0)
  strike_map=sorted(strike_map.values(),key=lambda z:float(z["strike"]))
@@ -173,14 +208,20 @@ def _option_summary(rows,spot,expiration,oi_prev=None):
    selected.setdefault(z["strike"],z)
   strike_map=sorted(selected.values(),key=lambda z:float(z["strike"]))
  # Never publish a synthetic zero when too few contracts have calculable Greeks.
- is_v7=os.getenv('MACRO_V7')=='1'
+ is_v7=bool(model_enabled)
  # Exposure is weighted by OI: contracts with zero OI contribute exactly zero.
  # Keep the original count-based legacy guard outside V7.
  if (is_v7 and gamma_oi_coverage<.90) or (not is_v7 and gamma_coverage<.65):
-  for key in ("gammaPositive","gammaNegative","gammaNet","gammaTotal","gammaFlip","zeroGamma","callWall","putWall"):gp[key]=None
+  if is_v7 and gamma_oi>0:
+   gp['gammaOiCoveragePct']=round(gamma_oi_coverage*100,2)
+   _partial_gamma(gp,'Menos del 90% del OI informado tiene gamma utilizable para el GEX agregado')
+  for key in ("gammaPositive","gammaNegative","gammaNet","gammaTotal","callWall","putWall"):gp[key]=None
+  if not is_v7 and not reprice:gp["gammaFlip"]=gp["zeroGamma"]=None
   gp["gammaRegime"]="UNAVAILABLE · insufficient gamma coverage";gp["gammaEffect"]="No se publica GEX agregado porque faltan demasiadas griegas verificables."
-  gp["positiveZones"]=[];gp["negativeZones"]=[];gex_by=[]
-  for z in strike_map:z["gex"]=None
+  gp["positiveZones"]=[];gp["negativeZones"]=[]
+  if not gamma_oi:
+   gex_by=[]
+   for z in strike_map:z["gex"]=None
  if delta_coverage<0.65:dex=None
  if iv_coverage<0.5:vanna=None
  return {
@@ -188,6 +229,8 @@ def _option_summary(rows,spot,expiration,oi_prev=None):
   "gammaOiCoveragePct":round(gamma_oi_coverage*100,2),"gammaCoveragePct":round(gamma_coverage*100,1),"deltaCoveragePct":round(delta_coverage*100,1),"ivCoveragePct":round(iv_coverage*100,1),
   "callOi":co,"putOi":po,"putCallOi":po/co if co else None,"callVolume":cv,"putVolume":pv,"putCallVolume":pv/cv if cv else None,"putCallVol":pv/cv if cv else None,"totalVolume":cv+pv,"totalOpenInterest":total_oi,
   "oiAboveSpot":above_oi,"oiBelowSpot":below_oi,"oiAtSpot":at_oi,"oiAbovePct":above_oi/total_oi*100 if total_oi else None,"oiBelowPct":below_oi/total_oi*100 if total_oi else None,
+  "atmStraddle":atm_straddle(rows,spot),
+  "ivAtmMethod":iv_atm_method,"atmIvContractsWithin2Pct":atm_iv_contracts,
   "ivAtm":iv_atm*100 if iv_atm else None,"atmDelta":atm_delta,"atmGamma":atm_gamma,"atmVega":(float(atm_row.get("vega")) if atm_row.get("vega") is not None else None),"atmCharm":atm_charm,"expectedMove":expected,"expectedMovePct":expected/spot*100 if expected and spot else None,
   "iv25dCall":iv25c*100 if iv25c else None,"iv25dPut":iv25p*100 if iv25p else None,"riskReversal25d":rr25,"skew25d":rr25,
   "call25dStrike":c25.get("strike") if c25 else None,"put25dStrike":p25.get("strike") if p25 else None,
@@ -315,36 +358,88 @@ def _yahoo_option_chain(sym,expiration=None):
    print("YAHOO OPTIONS DIRECT",sym,type(direct).__name__,str(direct)[:120])
    return None
 
+_MASSIVE_PAUSE = False
+
+
 def _massive_json(path, params=None):
+ from urllib.parse import urlparse
+ global _MASSIVE_PAUSE
+ key=os.getenv("MASSIVE_API_KEY")
+ if not key or _MASSIVE_PAUSE:return None
+ url="https://api.massive.com"+path if path.startswith("/") else path
+ target=urlparse(url)
+ if target.scheme!="https" or target.netloc!="api.massive.com" or not target.path.startswith("/v3/snapshot/options/"):
+  return None
  try:
-  key=os.getenv("MASSIVE_API_KEY")
-  if not key:return None
-  p=dict(params or {});p["apiKey"]=key
-  return get("https://api.massive.com"+path,p,{"Accept":"application/json","User-Agent":"MacroTerminal/6.0"}).json()
- except Exception as e:
-  print("MASSIVE",path,type(e).__name__,str(e)[:160]);return None
+  r=requests.get(url,params={**(params or {}),"apiKey":key},
+                 headers={"Accept":"application/json","User-Agent":"MacroTerminal/6.0"},
+                 timeout=T,allow_redirects=False)
+  if r.status_code!=200:
+   if r.status_code in (401,403,429):_MASSIVE_PAUSE=True
+   error="Massive · HTTP "+str(r.status_code)
+   if error not in _OPTIONS_PROVIDER_ERRORS:_OPTIONS_PROVIDER_ERRORS.append(error)
+   return None
+  return r.json()
+ except (requests.RequestException,ValueError) as exc:
+  # Do not log request URLs: Massive authentication is in the query.
+  msg="Massive · "+type(exc).__name__
+  if msg not in _OPTIONS_PROVIDER_ERRORS:_OPTIONS_PROVIDER_ERRORS.append(msg)
+  return None
+
 
 def _massive_follow_pages(j,max_pages=5):
- rows=list((j or {}).get("results") or []);nxt=(j or {}).get("next_url");pages=1
+ rows=list(j.get("results") or [])
+ nxt=j.get("next_url");pages=1
  while nxt and pages<max_pages:
-  try:
-   key=os.getenv("MASSIVE_API_KEY")
-   if not key:break
-   url=nxt+("&" if "?" in nxt else "?")+"apiKey="+requests.utils.quote(key,safe="")
-   jj=get(url,{"limit":"250"},{"Accept":"application/json","User-Agent":"MacroTerminal/6.0"}).json()
-   if not isinstance(jj,dict):break
-   more=jj.get("results") or []
-   if not more:break
-   rows.extend(more);nxt=jj.get("next_url");pages+=1
-  except Exception as e:
-   print("MASSIVE PAGINATION",type(e).__name__,str(e)[:140]);break
+  reply=_massive_json(nxt)
+  if not reply:break
+  rows.extend(reply.get("results") or [])
+  nxt=reply.get("next_url");pages+=1
+ j["paginationComplete"]=not nxt
  return rows
+
+
+def _option_root(symbol):
+ return re.sub(r'\d{6}[CP]\d{8}$','',str(symbol or '').removeprefix('O:'))
+
+
+def _option_expiration_bounds(ex,root,clock):
+ day=datetime.fromisoformat(ex).date()
+ am=root in ("SPX","SPXO","NDX","RUT","DJX")
+ expiry=datetime(day.year,day.month,day.day,9 if am else 16,30 if am else 0,
+                 tzinfo=ZoneInfo("America/New_York")).astimezone(timezone.utc)
+ return expiry,(expiry-clock).total_seconds()/31536000,am
+
+
+def _option_observed_fields(profile, rows):
+ """A missing field is distinct from a reported zero."""
+ for name,available,keys in (
+  ("openInterest","oiDataAvailable",("callOi","putOi","totalOpenInterest","putCallOi")),
+  ("volume","volumeDataAvailable",("callVolume","putVolume","totalVolume","putCallVolume","putCallVol")),
+ ):
+  observed=[row for row in rows if row.get(available,True)]
+  profile["chainQuality"][name+"ReportedContracts"]=len(observed)
+  if len(observed)<len(rows):
+   for side,key in zip(('C','P'),keys):
+    if not any(row.get('type')==side for row in observed):
+     profile[key]=None
+   profile[keys[2]]=profile[keys[3]]=None
+   if name=='volume':profile['putCallVol']=None
+  for strike in profile.get("strikeMap",[]):
+   contracts=[r for r in rows if r["strike"]==strike["strike"]]
+   for side,prefix in (("C","call"),("P","put")):
+    if any(r["type"]==side for r in contracts) and not any(
+       r["type"]==side and r.get(available,True) for r in contracts):
+     strike[prefix+("Oi" if name=="openInterest" else "Volume")]=None
+
 
 def _massive_option_chain(underlying):
  try:
   if not os.getenv("MASSIVE_API_KEY"):return None
-  today=datetime.now(timezone.utc).date()
-  base=_massive_json("/v3/snapshot/options/"+requests.utils.quote(underlying,safe=""),{"expiration_date.gte":today.isoformat(),"limit":"250"})
+  clock=datetime.now(timezone.utc)
+  today=clock.astimezone(ZoneInfo("America/New_York")).date()
+  path="/v3/snapshot/options/"+requests.utils.quote(("I:" if underlying in {"SPX","NDX","DJX","RUT","VIX"} else "")+underlying,safe="")
+  base=_massive_json(path,{"expiration_date.gte":today.isoformat(),"limit":"250"})
   if not base:return None
   base_rows=_massive_follow_pages(base)
   if not base_rows:return None
@@ -352,7 +447,8 @@ def _massive_option_chain(underlying):
   for x in base_rows:
    spot=num((x.get("underlying_asset") or {}).get("price") or x.get("underlying_price"))
    if spot is not None:break
-  if str(underlying).upper()=="DJX" and spot is not None and spot>3000:
+  if spot is None or spot<=0:return None
+  if str(underlying).upper()=="DJX" and spot>3000:
    spot=spot/100.0  # Avoid mixing DJIA index level with DJX 1/100-scale strikes.
   exps=sorted({str((x.get("details") or {}).get("expiration_date") or x.get("expiration_date") or "")[:10] for x in base_rows if (x.get("details") or {}).get("expiration_date") or x.get("expiration_date")})
   exps=[x for x in exps if x]
@@ -372,9 +468,10 @@ def _massive_option_chain(underlying):
   if not selected:selected=[("NEXT",candidates[0])]
   profiles=[]
   for bucket,(_,ex,_) in selected[:4]:
-   j=_massive_json("/v3/snapshot/options/"+requests.utils.quote(underlying,safe=""),{"expiration_date":ex,"limit":"250"})
-   rows=_massive_follow_pages(j or {})
-   mapped=[]
+   j=_massive_json(path,{"expiration_date":ex,"limit":"250"})
+   j=j or {}
+   rows=_massive_follow_pages(j)
+   classes={}
    for x in rows:
     det=x.get("details") or {};day=x.get("day") or {};greeks=x.get("greeks") or {}
     typ=str(det.get("contract_type") or x.get("contract_type") or "").lower()
@@ -385,52 +482,86 @@ def _massive_option_chain(underlying):
     oi_raw=num(x.get("open_interest"));vol_raw=num(day.get("volume") if day.get("volume") is not None else x.get("volume"))
     bid=num((x.get("last_quote") or {}).get("bid"));ask=num((x.get("last_quote") or {}).get("ask"));last_price=num((x.get("last_trade") or {}).get("price"))
     iv_provider_raw=num(x.get("implied_volatility") if x.get("implied_volatility") is not None else greeks.get("iv"))
-    iv_provider_available=iv_provider_raw is not None and iv_provider_raw>0
+    iv_provider_available=iv_provider_raw is not None and 0.0001<iv_provider_raw<3
     iv_raw=iv_provider_raw
-    T_years=max((datetime.fromisoformat(ex).replace(tzinfo=timezone.utc)-datetime.now(timezone.utc)).total_seconds()/31536000,1/3650)
-    mark=(bid+ask)/2 if bid is not None and ask is not None and bid>0 and ask>=bid else last_price
-    if (iv_raw is None or iv_raw<=0) and mark is not None and spot is not None:iv_raw=_implied_volatility(mark,float(spot),strike,T_years,0.04,typ_code)
+    symbol=det.get("ticker") or x.get("ticker")
+    root=_option_root(symbol)
+    roots={"SPX":{"SPX","SPXW","SPXO"},"NDX":{"NDX","NDXP"},"DJX":{"DJX","DJXW"},
+           "VIX":{"VIX","VIXW"},"RUT":{"RUT","RUTW"}}
+    if root not in roots.get(underlying,{underlying}) or num(det.get("shares_per_contract")) not in (100,None):continue
+    exp_at,T_years,am=_option_expiration_bounds(ex,root,clock)
+    if T_years<=0:continue
+    model_ok=ex>today.isoformat() and not am and underlying!="VIX"
+    if iv_raw is not None and not 0.0001<iv_raw<3:iv_raw=None
+    if iv_raw is None and model_ok:iv_raw=_midpoint_model_iv(bid,ask,spot,strike,T_years,typ_code)
     iv=iv_raw if iv_raw is not None and iv_raw>0 else None
     delta=num(greeks.get("delta"));gamma=num(greeks.get("gamma"));vanna=num(greeks.get("vanna"));charm=num(greeks.get("charm"));vega=num(greeks.get("vega"))
     greeks_provider_available=all(v is not None for v in (delta,gamma,vega))
-    if iv is not None and (delta is None or gamma is None or vanna is None or charm is None):
+    if iv is not None and model_ok and (delta is None or gamma is None or vanna is None or charm is None):
      calc_delta,calc_gamma,calc_vanna,calc_charm=_bs_greeks(float(spot),strike,T_years,iv if iv<3 else iv/100,0.04,typ_code)
      if delta is None:delta=calc_delta
      if gamma is None:gamma=calc_gamma
      if vanna is None:vanna=calc_vanna
      if charm is None:charm=calc_charm
-    if iv is not None and vega is None and spot is not None:
+    if iv is not None and vega is None and model_ok:
      sigma=iv if iv<3 else iv/100
      try:
       d1=(math.log(float(spot)/strike)+(0.04+0.5*sigma*sigma)*T_years)/(sigma*math.sqrt(T_years))
       vega=_norm_pdf(d1)*float(spot)*math.sqrt(T_years)
      except Exception:vega=None
-    mapped.append({"strike":strike,"openInterest":oi_raw if oi_raw is not None else 0,"oiDataAvailable":oi_raw is not None,
-     "volume":vol_raw if vol_raw is not None else 0,"iv":iv if iv is not None else 0,"ivDataAvailable":iv is not None,
+    classes.setdefault(root,[]).append({"strike":strike,"openInterest":oi_raw if oi_raw is not None else 0,"oiDataAvailable":oi_raw is not None,
+     "volume":vol_raw if vol_raw is not None else 0,"volumeDataAvailable":vol_raw is not None,"iv":iv if iv is not None else 0,"ivDataAvailable":iv is not None,
      "ivProviderAvailable":iv_provider_available,"greeksProviderAvailable":greeks_provider_available,
      "greeksAvailable":all(v is not None for v in (delta,gamma,vega)),
      "delta":delta,"gamma":gamma,"vanna":vanna,"charm":charm,"vega":vega,"type":typ_code,"expiration":ex,
-     "bid":bid,"ask":ask,"lastPrice":last_price,"contractSymbol":det.get("ticker") or x.get("ticker")})
-   oi_coverage=sum(row.get("oiDataAvailable",False) for row in mapped)/len(mapped) if mapped else 0
-   if mapped and spot is not None and oi_coverage>=0.8:
-    p=_option_summary(mapped,float(spot),datetime.fromisoformat(ex).replace(tzinfo=timezone.utc))
-    iv_coverage=sum(row.get("ivDataAvailable",False) for row in mapped)/len(mapped)
-    iv_provider_coverage=sum(row.get("ivProviderAvailable",False) for row in mapped)/len(mapped)
-    greeks_provider_coverage=sum(row.get("greeksProviderAvailable",False) for row in mapped)/len(mapped)
-    greeks_coverage=sum(row.get("greeksAvailable",False) for row in mapped)/len(mapped)
-    p.update(bucket=bucket,source="Massive · full-chain snapshot",dataStatus="REAL / DELAYED · Massive"+(" · IV/Greeks modeladas parcialmente" if greeks_coverage<0.9 or iv_provider_coverage<0.9 else ""),
+     "bid":bid,"ask":ask,"lastPrice":last_price,"contractSymbol":symbol})
+   for root,mapped in classes.items():
+    exp_at,_,am=_option_expiration_bounds(ex,root,clock)
+    oi_coverage=sum(row["oiDataAvailable"] for row in mapped)/len(mapped)
+    p=_option_summary(mapped,float(spot),exp_at)
+    iv_coverage=sum(row["ivDataAvailable"] for row in mapped)/len(mapped)
+    iv_provider_coverage=sum(row["ivProviderAvailable"] for row in mapped)/len(mapped)
+    greeks_provider_coverage=sum(row["greeksProviderAvailable"] for row in mapped)/len(mapped)
+    greeks_coverage=sum(row["greeksAvailable"] for row in mapped)/len(mapped)
+    p.update(bucket=bucket,contractCode=root,expirationAt=exp_at.isoformat(),
+     expirationPrecision="assumed_standard_close",observedAt=None,source="Massive Options Snapshot",
+     dataStatus="SNAPSHOT · retraso del plan no confirmado",
      chainCount=len(mapped),oiCoveragePct=round(oi_coverage*100,1),ivCoveragePct=round(iv_coverage*100,1),
-     providerIvCoveragePct=round(iv_provider_coverage*100,1),providerGreeksCoveragePct=round(greeks_provider_coverage*100,1),greeksCoveragePct=round(greeks_coverage*100,1),
-     coverage="OI/IV/Greeks de proveedor separados de los cálculos propios; IV y griegas faltantes se modelan cuando existen precios públicos.")
+     providerIvCoveragePct=round(iv_provider_coverage*100,1),
+     providerGreeksCoveragePct=round(greeks_provider_coverage*100,1),greeksCoveragePct=round(greeks_coverage*100,1),
+     modelScope="Muestra Massive · clase de contrato separada; cobertura de mercado no acreditada",
+     gexCurrency="USD",gexUnit="USD per 1% underlying move",
+     chainQuality={"receivedContracts":len(mapped),"distinctStrikes":len({r["strike"] for r in mapped}),
+       "validBidAskContracts":sum(r["bid"] is not None and r["ask"] is not None and 0<r["bid"]<=r["ask"] for r in mapped),
+       "validProviderIvContracts":sum(r["ivProviderAvailable"] for r in mapped),
+       "partialPage":not j["paginationComplete"],"unknownMarketCoverage":True})
+    _option_observed_fields(p,mapped)
+    # Repriced Flip needs validated intraday/forward assumptions. Exposure
+    # using provider gamma is independent, except for incomplete OI.
+    if am or underlying=="VIX" or bucket=="0DTE":
+     for key in ("gammaFlip","zeroGamma","gammaFlipModel","gammaScenario","gammaFlipSensitivity","gammaFlipRoots"):
+      p.pop(key,None)
+     p["gammaFlipStatus"]="La hora o el forward contractual exige un modelo específico"
+     if am or underlying=="VIX" or bucket=="0DTE":
+      p['expectedRangeUnavailable']='Plazo contractual o forward sin confirmar'
+      p["expectedMove"]=p["expectedMovePct"]=None
+    if oi_coverage<1 or not p.get("totalOpenInterest") or not j["paginationComplete"]:
+     if any(q.get('oiDataAvailable') and q.get('openInterest',0)>0 for q in mapped):
+      _partial_gamma(p,'Paginación incompleta o interés abierto incompleto en la muestra Massive')
+     for key in ("gammaNet","gammaPositive","gammaNegative","gammaTotal","callWall","putWall",
+                 "gammaFlip","zeroGamma","gammaFlipRoots","gammaScenario"):
+      p[key]=None
+     p["gammaFlipStatus"]="Paginación incompleta o interés abierto insuficiente"
+     p["gammaRegime"]="UNAVAILABLE · OI insuficiente"
     profiles.append(p)
   if not profiles:return None
   return {"ticker":underlying,"name":underlying,"spot":spot,"profiles":profiles,
           "termStructure":[{"bucket":p.get("bucket"),"expiration":p.get("expiration"),"dte":p.get("daysToExpiry"),"ivAtm":p.get("ivAtm")} for p in profiles],
           "zeroDteVolume":next((p.get("totalVolume") for p in profiles if p.get("bucket")=="0DTE"),None),
-          "source":"Massive Options Snapshot","sourceUrl":"https://massive.com/docs/rest/options/overview","dataStatus":"REAL / DELAYED · Massive","referenceOnly":False,
+          "asOf":clock.isoformat(),"source":"Massive Options Snapshot","sourceUrl":"https://massive.com/docs/rest/options/overview","dataStatus":"SNAPSHOT · Massive","referenceOnly":False,
           "method":"Massive full-chain snapshot; OI/volume/IV/Greeks supplied by provider. GEX/Gamma Flip/DEX are calculated from the returned chain."}
  except Exception as e:
-  print("MASSIVE OPTIONS",underlying,type(e).__name__,str(e)[:180]);return None
+  print("MASSIVE OPTIONS",underlying,type(e).__name__);return None
 
 def _cboe_option_chain(sym):
  """No-key fallback to Cboe's public delayed options chain."""
@@ -529,19 +660,50 @@ def _cboe_option_chain(sym):
   if msg not in _OPTIONS_PROVIDER_ERRORS:_OPTIONS_PROVIDER_ERRORS.append(msg)
   print("CBOE OPTIONS",sym,type(e).__name__,str(e)[:150]);return None
 
+def _ndx_monthly_open(sym,root,expiry,today):
+ # Restrict this approximation to the documented standard NDX third Friday.
+ # Exclude the last week, where the trading cutoff and special opens matter most.
+ return (sym==root=="NDX" and expiry.weekday()==4 and 15<=expiry.day<=21
+         and (expiry-today).days>7)
+
+
+def _paired_index_gamma(rows,spot,years):
+ # Under the European constant-IV model call/put gamma is identical at
+ # the same K,T. Only use the opposite quoted leg in this one class.
+ quoted={(x['strike'],x['type']):x['iv'] for x in rows if x.get('ivProviderAvailable')}
+ count=0
+ for row in rows:
+  if row.get('iv') is not None or not row.get('oiDataAvailable') or row['openInterest']<=0:continue
+  iv=quoted.get((row['strike'],'P' if row['type']=='C' else 'C'))
+  if not iv:continue
+  gamma=_bs_greeks(spot,row['strike'],years,iv,.04,row['type'])[1]
+  if gamma is None or not math.isfinite(gamma):continue
+  row.update(gamma=gamma,modelIv=iv)
+  count+=1
+ return count
+
+
 def opt(sym):
  try:
   yahoo_symbol={'SPX':'^SPX','NDX':'^NDX','DJX':'^DJX','RUT':'^RUT','VIX':'^VIX'}.get(sym,sym)
   base=_yahoo_option_chain(yahoo_symbol)
   if not base:return None
+  recognized=(base.get('quote') or {}).get('symbol')
+  if recognized and recognized.upper()!=yahoo_symbol.upper():
+   _OPTIONS_PROVIDER_ERRORS.append(f"Yahoo options {yahoo_symbol}: mismatched quote symbol")
+   return None
   spot=num(base.get("quote",{}).get("regularMarketPrice") or base.get("quote",{}).get("postMarketPrice"))
   expirations=[int(x) for x in (base.get("expirationDates") or [])]
-  now=datetime.now(timezone.utc);expirations=[x for x in expirations if datetime.fromtimestamp(x,tz=timezone.utc).date()>=now.date()]
+  now=datetime.now(timezone.utc)
+  today=now.astimezone(ZoneInfo("America/New_York")).date()
+  quote_time=base.get("quote",{}).get("regularMarketTime")
+  quote_time=datetime.fromtimestamp(quote_time,tz=timezone.utc) if type(quote_time) in (int,float) and quote_time>0 else None
+  valuation_time=quote_time if quote_time and quote_time<=now else now
+  expirations=[x for x in expirations if datetime.fromtimestamp(x,tz=timezone.utc).date()>=today]
   if not spot or not expirations:return None
   monthly=[x for x in expirations if datetime.fromtimestamp(x,tz=timezone.utc).weekday()==4 and 15<=datetime.fromtimestamp(x,tz=timezone.utc).day<=21]
   # Keep a compact but useful horizon: 0DTE (when available), next, 7-30D and 30-90D.
   buckets=[]
-  today=datetime.now(timezone.utc).date()
   for ex in expirations:
    d=datetime.fromtimestamp(ex,tz=timezone.utc);days=(d.date()-today).days
    if days==0: bucket="0DTE"
@@ -556,9 +718,9 @@ def opt(sym):
   # Keep 0DTE/NEXT intact, but select a listed monthly for each wider band.
   for i,(label,chosen) in enumerate(buckets):
    if label not in ('7-30D','30-90D'):continue
-   candidate=next((x for x in monthly if
+   candidate=max((x for x in monthly if
       (7 < (datetime.fromtimestamp(x,tz=timezone.utc).date()-today).days <= 30 if label=='7-30D'
-       else 30 < (datetime.fromtimestamp(x,tz=timezone.utc).date()-today).days <= 90)),None)
+       else 30 < (datetime.fromtimestamp(x,tz=timezone.utc).date()-today).days <= 90)),default=None)
    if candidate is not None:buckets[i]=(label,candidate)
   selected=[]
   for label,ex in buckets:
@@ -567,17 +729,29 @@ def opt(sym):
   # Yahoo often has substantially better OI coverage. At most six requests.
   for mex in monthly[:2]:
    if mex not in selected:selected.append(mex)
-  profiles=[];all_raw=[]
+  profiles=[]
+  roots_allowed={"SPX":{"SPX","SPXW","SPXO"},"NDX":{"NDX","NDXP"},"DJX":{"DJX","DJXW"},
+                 "VIX":{"VIX","VIXW"},"RUT":{"RUT","RUTW"}}.get(sym,{sym})
   for ex in selected[:6]:
    chain=_yahoo_option_chain(yahoo_symbol,ex)
    if not chain:continue
    # Yahoo nests calls/puts under options[], not at the result root.
    expiry_rows=next((item for item in chain.get('options',[]) if item.get('expirationDate')==ex),None)
    if expiry_rows is None:continue
+   expiry_date=datetime.fromtimestamp(ex,tz=timezone.utc).date()
    classes={}
-   for side in ('calls','puts'):
+   rejected=0
+   seen=set()
+   for side, kind in (('calls','C'),('puts','P')):
     for contract in expiry_rows.get(side,[]) or []:
-     code=re.sub(r'\d{6}[CP]\d{8}$','',str(contract.get('contractSymbol') or sym))
+     identifier=contract.get('contractSymbol') or ''
+     match=re.fullmatch(r'([A-Z0-9]+)(\d{6})([CP])(\d{8})',identifier)
+     if (not match or match[1] not in roots_allowed or match[2]!=expiry_date.strftime('%y%m%d')
+             or match[3]!=kind or num(contract.get('strike'))!=int(match[4])/1000 or identifier in seen):
+      rejected+=1
+      continue
+     code=match[1]
+     seen.add(identifier)
      classes.setdefault(code,{'calls':[],'puts':[]})[side].append(contract)
    for contract_code,expiry_rows in classes.items():
     expiry_date=datetime.fromtimestamp(ex,tz=timezone.utc).date()
@@ -585,6 +759,7 @@ def opt(sym):
                   for key in ('calls','puts') for x in (expiry_rows.get(key,[]) or [])})
     root=roots[0] if len(roots)==1 else None
     am_settled=root in ('SPX','SPXO','NDX','RUT','DJX')
+    monthly_open=_ndx_monthly_open(sym,root,expiry_date,today)
     expiry_at=datetime(expiry_date.year,expiry_date.month,expiry_date.day,
                        9 if am_settled else 16,30 if am_settled else 0,
                        tzinfo=ZoneInfo('America/New_York')).astimezone(timezone.utc)
@@ -597,13 +772,13 @@ def opt(sym):
       bid=num(x.get("bid"));ask=num(x.get("ask"))
       # Solver-floor IVs with an empty/crossed quote are not usable volatility.
       iv_provider_available=iv_raw is not None and 0.0001<iv_raw<3 and bid is not None and ask is not None and 0<bid<=ask
-      T=max((expiry_at-datetime.now(timezone.utc)).total_seconds()/(365*86400),1/3650)
+      T=(expiry_at-valuation_time).total_seconds()/(365*86400)
       bid=num(x.get("bid"));ask=num(x.get("ask"));last_price=num(x.get("lastPrice"))
       mark=(bid+ask)/2 if bid is not None and ask is not None and bid>0 and ask>=bid else last_price
       iv=iv_raw if iv_provider_available else None
       # Do not model unverified same-day / AM / VIX expiries. Keep provider IV
       # separate from the European-model equivalent IV fitted to returned quotes.
-      if iv is None and expiry_date>today and not am_settled and sym!='VIX':
+      if iv is None and expiry_date>today and (not am_settled or monthly_open) and sym!='VIX':
        iv=_midpoint_model_iv(bid,ask,spot,K,T,typ)
       iv_source='provider' if iv_provider_available else 'midpoint_model' if iv is not None else None
       oi=oi_raw if oi_raw is not None else 0;vol=vol_raw if vol_raw is not None else 0
@@ -616,12 +791,15 @@ def opt(sym):
         vega=float(_norm_pdf(d1))*spot*math.sqrt(T)
        except (ValueError,ZeroDivisionError,OverflowError):
         vega=None
-      rows.append({"strike":K,"openInterest":oi,"oiDataAvailable":oi_raw is not None,"volume":vol,"iv":iv,"ivDataAvailable":iv is not None,
+      rows.append({"strike":K,"openInterest":oi,"oiDataAvailable":oi_raw is not None,"volume":vol,"volumeDataAvailable":vol_raw is not None,"iv":iv,"ivDataAvailable":iv is not None,
        "ivProviderAvailable":iv_provider_available,"ivSource":iv_source,"greeksProviderAvailable":False,"greeksAvailable":all(v is not None for v in (delta,gamma,vega)),
        "gamma":gamma,"delta":delta,"vanna":vanna,"charm":charm,"vega":vega,"type":typ,"expiration":ex,"bid":num(x.get("bid")),"ask":num(x.get("ask")),"lastPrice":num(x.get("lastPrice")),"contractSymbol":x.get("contractSymbol"),"contractRoot":contract_code})
     oi_coverage=sum(x.get("oiDataAvailable",False) for x in rows)/len(rows) if rows else 0
-    if rows and oi_coverage>=0.8:
-     p=_option_summary(rows,spot,expiry_at);p["bucket"]=next((b for b,e in buckets if e==ex),"OTHER")
+    if rows:
+     paired=0
+     if monthly_open or (sym=="NDX" and root=="NDXP" and expiry_date>today):
+      paired=_paired_index_gamma(rows,spot,(expiry_at-valuation_time).total_seconds()/31536000)
+     p=_option_summary(rows,spot,expiry_at,valuation_time=valuation_time,reprice=True);p["bucket"]=next((b for b,e in buckets if e==ex),"OTHER")
      p["oiCoveragePct"]=round(oi_coverage*100,1)
      p['chainQuality']={'receivedContracts':len(rows),'distinctStrikes':len({x['strike'] for x in rows}),
          'positiveOiContracts':sum(x['openInterest']>0 for x in rows),
@@ -629,14 +807,18 @@ def opt(sym):
          'validBidAskContracts':sum(x['bid'] is not None and x['ask'] is not None and 0<x['bid']<=x['ask'] for x in rows),
          'validProviderIvContracts':sum(x['ivProviderAvailable'] for x in rows),
          'modeledMidpointIvContracts':sum(x['ivSource']=='midpoint_model' for x in rows),
-         'unknownMarketCoverage':True, 'bidAskObservedAt':None}
+         'unknownMarketCoverage':True, 'bidAskObservedAt':None,'rejectedContractsAcrossClasses':rejected}
+     _option_observed_fields(p,rows)
      p['ivMethod']='Provider IV or European spot-model equivalent IV fitted to returned bid/ask midpoint; quote sync unknown; r=4%, q=0. No last-trade input; American-style early exercise not modeled.'
      p["ivCoveragePct"]=round(sum(x.get("ivDataAvailable",False) for x in rows)/len(rows)*100,1)
      p["providerIvCoveragePct"]=round(sum(x.get("ivProviderAvailable",False) for x in rows)/len(rows)*100,1)
      p["providerGreeksCoveragePct"]=0
      p["greeksCoveragePct"]=round(sum(x.get("greeksAvailable",False) for x in rows)/len(rows)*100,1)
-     p['expirationPrecision']='assumed_standard_close'
+     p['chainQuality']['pairedGammaContracts']=paired
+     if paired:p['ivMethod']+=' Gamma only: same strike opposite quoted leg IV under European parity. Excluded from ATM IV.'
+     p['expirationPrecision']='assumed_nasdaq_open' if monthly_open else 'assumed_standard_close'
      p['expirationAt']=expiry_at.isoformat()
+     p['valuationAt']=valuation_time.isoformat()
      # Yahoo supplies the expiration date only. The regular-session close is a
      # modeling convention, and same-day/AM/mixed-root gamma remains excluded.
      p['contractRoots']=roots
@@ -644,8 +826,9 @@ def opt(sym):
      reason=('Sin modelo de gamma 0DTE con la hora de Yahoo sin verificar' if expiry_date==today else
              'VIX requiere valoración sobre forward, no el modelo spot' if sym=='VIX' else
              'La respuesta combina clases de contrato con convenciones distintas' if len(roots)>1 else
-             'La clase AM requiere valoración específica del cierre anterior' if am_settled else None)
+             'La clase AM requiere valoración específica del cierre anterior' if am_settled and not monthly_open else None)
      if reason:
+      p['expectedRangeUnavailable']=reason
       for k in ('gammaFlip','zeroGamma','gammaNet','gammaPositive','gammaNegative','gammaTotal','expectedMove','expectedMovePct','atmGamma','atmDelta','atmVega','atmCharm','dexProxy','vannaProxy','charm'):
        p[k]=None
       p['gammaFlipStatus']='Sin modelo: '+reason
@@ -653,44 +836,49 @@ def opt(sym):
       for row in p.get('strikeMap',[]):row['gex']=None
       p['topGexStrikes']=[]
       p['gammaRegime']='UNAVAILABLE · settlement time not verified'
-     if p['totalOpenInterest']==0:
+     if not (p.get('callOi') or p.get('putOi')):
       for k in ('gammaNet','gammaPositive','gammaNegative','gammaTotal','callWall','putWall','callWallOi','putWallOi','maxPain','maxPainDistance','maxPainDistancePct'):
        p[k]=None
       p['oiStatus']='La fuente informa OI cero en todos los strikes; no permite identificar concentraciones ni exposición.'
       for row in p.get('strikeMap',[]):row['gex']=None
       p['topGexStrikes']=[]
-     p['modelScope']='MUESTRA YAHOO · no equivale al mercado completo'
+     p['modelScope']='MUESTRA YAHOO · exposición sobre contratos con OI informado'
+     if oi_coverage<1:
+      p['modelScope']+=f' · {oi_coverage:.1%} de las filas recibidas con OI informado'
+     p['gexCurrency']='USD';p['gexUnit']='USD per 1% underlying move'
      # OI concentrations and expiry payout do not require IV or gamma.
      # Mixed contract classes must still not be combined into one payout.
-     if len(roots)>1 or p['totalOpenInterest']==0:
+     if len(roots)>1 or not (p.get('callOi') or p.get('putOi')):
       for k in ('maxPain','maxPainDistance','maxPainDistancePct','callWall','putWall','callWallOi','putWallOi'):
        p[k]=None
      gamma_oi_coverage=p.get('gammaOiCoveragePct') or 0
-     if reason or gamma_oi_coverage<90:
-      for k in ('gammaFlip','zeroGamma','gammaNet','gammaPositive','gammaNegative','gammaTotal','callWall','putWall','gammaFlipDistance','gammaFlipDistancePct','dexProxy','vannaProxy','charm'):
+     if reason or gamma_oi_coverage<90 or oi_coverage<.8:
+      if reason:
+       p.pop('partialGamma',None)
+      elif oi_coverage<.8 and any(q.get('oiDataAvailable') and q.get('openInterest',0)>0 for q in rows):
+       _partial_gamma(p,'Interés abierto incompleto en la muestra Yahoo')
+      for k in ('gammaNet','gammaPositive','gammaNegative','gammaTotal','callWall','putWall','dexProxy','vannaProxy','charm'):
        p[k]=None
-      p['topGexStrikes']=[];p['gammaFlipRoots']=[]
-      for row in p.get('strikeMap',[]):row['gex']=None
-      if not reason:p['gammaFlipStatus']='IV utilizable en menos del 90% del OI devuelto por Yahoo'
-      p['gammaPositive']=p['gammaNegative']=p['gammaTotal']=None
       p['positiveZones']=[];p['negativeZones']=[]
+     if reason or oi_coverage<.8 or not (p.get('callOi') or p.get('putOi')):
+      for k in ('gammaFlip','zeroGamma','gammaFlipDistance','gammaFlipDistancePct'):
+       p[k]=None
+      p['gammaFlipRoots']=[];p.pop('gammaScenario',None)
+      if not reason:p['gammaFlipStatus']='Interés abierto incompleto o sin posiciones positivas'
       p['gammaRegime']='UNAVAILABLE · modelo sin cobertura suficiente'
       p['gammaEffect']='No se publica exposición sin cobertura suficiente'
-     elif p.get('gammaFlip') is not None:
+     elif p.get('gammaFlip') is not None and not (p.get('gammaSample') or {}).get('partial'):
       p['gammaFlipStatus']='MODELO SOBRE MUESTRA YAHOO · posición de dealers no observada'
-     if p['totalOpenInterest']>0 and len(roots)<=1:p['oiStatus']='Max Pain y muros: cálculo sobre el OI devuelto por Yahoo; cobertura del mercado completo no verificada. GEX y Gamma Flip son escenarios modelados de la misma muestra cuando hay IV suficiente.'
+     if (p.get('callOi') or p.get('putOi')) and len(roots)<=1:p['oiStatus']='Max Pain y muros: cálculo sobre el OI devuelto por Yahoo; cobertura del mercado completo no verificada. GEX y Gamma Flip son escenarios modelados de la misma muestra cuando hay IV suficiente.'
      p["dataStatus"]="PARCIAL / DELAYED · Yahoo sample; derived levels describe only that sample"
-     profiles.append(p);all_raw.extend(rows)
+     profiles.append(p)
   if not profiles:return None
-  for p in profiles:
-   ex=int(datetime.fromisoformat(p["expiration"]).replace(tzinfo=timezone.utc).timestamp());rr=[x for x in all_raw if x["expiration"]==ex and x.get("contractRoot")==p.get("contractCode")]
-   coi=sum(x["openInterest"] for x in rr if x["type"]=="C");poi=sum(x["openInterest"] for x in rr if x["type"]=="P");cv=sum(x["volume"] for x in rr if x["type"]=="C");pv=sum(x["volume"] for x in rr if x["type"]=="P")
-   p["putCallOi"]=poi/coi if coi else None;p["putCallVolume"]=pv/cv if cv else None;p["putCallVol"]=p["putCallVolume"];p["totalVolume"]=cv+pv
   captured=datetime.now(timezone.utc).isoformat()
   return {"name":("USO · ETF proxy WTI" if sym=="USO" else sym),"ticker":sym,"spot":spot,"expiration":profiles[0]['expiration'],"monthlyExpiration":datetime.fromtimestamp(monthly[0],tz=timezone.utc).date().isoformat() if monthly else None,"profiles":profiles,
           "asOf":captured,"fetchedAt":captured,"observedAt":None,"oiObservedAt":None,
-          "quoteObservedAt":datetime.fromtimestamp(base['quote']['regularMarketTime'],tz=timezone.utc).isoformat() if base.get('quote',{}).get('regularMarketTime') else None,
-          "timestampConvention":"Fecha de captura; Yahoo no identifica aquí la fecha de cálculo del OI. Cotización fechada por separado.",
+          "requestedSymbol":yahoo_symbol,"recognizedSymbol":recognized,
+          "quoteObservedAt":quote_time.isoformat() if quote_time else None,
+          "timestampConvention":"Fecha de captura separada del precio de referencia. Se valora a la hora del último precio del subyacente cuando se conoce. Yahoo no acredita fecha de OI ni sincronía de bid/ask.",
           "dataStatus":"DELAYED · Yahoo snapshot; OI observation time not supplied",
           "method":"Yahoo Finance public option chain · OI/volume/IV + Black-Scholes Greeks. GEX/Gamma Flip/DEX/Vanna/Charm are modeled proxies, not observed dealer positioning. Model uses r=4%, q=0 and date-only expiries; no modeled 0DTE, VIX or mixed-root levels.","source":"Yahoo Finance public option chain","sourceUrl":"https://finance.yahoo.com/quote/"+requests.utils.quote(yahoo_symbol,safe='')+"/options/","gammaNote":"GEX by strike is an exposure model based on public OI, IV and model gamma; call/put walls are OI concentrations and do not guarantee support/resistance."}
  except Exception as e:
@@ -982,80 +1170,79 @@ def _deribit_options(currency):
   if not chosen:
    ts,rows=ordered[0];chosen=[(ts,rows,"NEXT")]
   chosen=sorted(chosen,key=lambda z:z[0])[:12]
+  from v7_futures_options import model_futures, positive
+  from statistics import median
   profiles=[]
-  for exp_ts,items,bucket in chosen:
-   exp=items[0][0];days=max(0.0,(exp-now).total_seconds()/86400);T=max((exp-now).total_seconds()/31536000,1/3650)
-   contracts=[];call_oi={};put_oi={};call_vol={};put_vol={};iv_by_type={"C":[],"P":[]}
-   for d0,days0,ins,ss in items:
-    typ="C" if str(ins.get("option_type","")).lower()=="call" else "P" if str(ins.get("option_type","")).lower()=="put" else ""
-    strike=float(ins.get("strike") or 0)
-    if not typ or strike<=0:continue
-    oi=float(ss.get("open_interest") or 0);vol=float(ss.get("volume") or 0)
-    ivraw=float(ss.get("mark_iv") or 0)
-    ivpct=ivraw if ivraw>3 else ivraw*100 if ivraw>0 else None
-    ivfrac=ivraw/100 if ivraw>3 else ivraw
-    delta,gamma,vanna,charm=_bs_greeks(idx,strike,T,ivfrac,0.04,typ) if ivfrac else (None,None,None,None)
-    vega=None
-    if ivfrac and ivfrac>0:
-     try:
-      d1=(math.log(idx/strike)+(0.04+0.5*ivfrac*ivfrac)*T)/(ivfrac*math.sqrt(T))
-      vega=_norm_pdf(d1)*idx*math.sqrt(T)
-     except Exception:vega=None
-    rec={"strike":strike,"type":typ,"oi":oi,"volume":vol,"iv":ivpct,"gamma":gamma,"delta":delta,"vanna":vanna,"charm":charm,"vega":vega}
-    contracts.append(rec)
-    if typ=="C":
-     call_oi[strike]=call_oi.get(strike,0)+oi;call_vol[strike]=call_vol.get(strike,0)+vol
-    else:
-     put_oi[strike]=put_oi.get(strike,0)+oi;put_vol[strike]=put_vol.get(strike,0)+vol
-    if ivpct is not None:iv_by_type[typ].append((abs(strike-idx),ivpct,strike,oi,delta,gamma,vega))
-   if not contracts:continue
-   # ATM IV is built from the closest call and put at this exact expiration only.
-   near=[]
-   for typ in ("C","P"):
-    ranked=sorted(iv_by_type[typ],key=lambda z:z[0])
-    if ranked:near.append(ranked[0])
-   iv_atm=sum(x[1] for x in near)/len(near) if near else None
-   atm_delta=sum(x[4] for x in near if x[4] is not None)/len([x for x in near if x[4] is not None]) if any(x[4] is not None for x in near) else None
-   atm_gamma=sum(x[5] for x in near if x[5] is not None)/len([x for x in near if x[5] is not None]) if any(x[5] is not None for x in near) else None
-   atm_vega=sum(x[6] for x in near if x[6] is not None)/len([x for x in near if x[6] is not None]) if any(x[6] is not None for x in near) else None
-   strike_map=[];cluster_rows=[]
-   for strike in sorted(set(call_oi)|set(put_oi)):
-    c_oi=call_oi.get(strike,0);p_oi=put_oi.get(strike,0)
-    call_rec=next((x for x in contracts if x["strike"]==strike and x["type"]=="C"),None)
-    put_rec=next((x for x in contracts if x["strike"]==strike and x["type"]=="P"),None)
-    cg=(c_oi*(call_rec.get("gamma") or 0)*idx*idx*0.01) if call_rec else 0
-    pg=(-p_oi*(put_rec.get("gamma") or 0)*idx*idx*0.01) if put_rec else 0
-    gex=cg+pg
-    strike_map.append({"strike":strike,"gex":gex,"callOi":c_oi,"putOi":p_oi,"oi":c_oi+p_oi,"callVolume":call_vol.get(strike,0),"putVolume":put_vol.get(strike,0),"ivCall":call_rec.get("iv") if call_rec else None,"ivPut":put_rec.get("iv") if put_rec else None})
-   # Individual contracts stay available for the compact chart; strikeMap is cleaner for the main plots.
-   cluster_rows=[{"strike":x["strike"],"gex":(1 if x["type"]=="C" else -1)*x["oi"]*(x["gamma"] or 0)*idx*idx*0.01,"oi":x["oi"],"volume":x["volume"],"type":x["type"],"iv":x["iv"]} for x in contracts if x["oi"]>0]
-   callwall=max(call_oi.items(),key=lambda x:x[1],default=(None,0));putwall=max(put_oi.items(),key=lambda x:x[1],default=(None,0))
-   strikes=[x["strike"] for x in strike_map];gex_by={x["strike"]:x["gex"] for x in strike_map};cum=0;prev=None;crossing=None
-   for strike in strikes:
-    nxt=cum+gex_by[strike]
-    if prev is not None and ((cum<0<=nxt) or (cum>0>=nxt)):crossing=prev;break
-    prev=strike;cum=nxt
-   # Max Pain from this expiry's reported OI, not from other maturities.
-   payout=[]
-   for settle in strikes:
-    loss=sum(oi*max(k-settle,0) for k,oi in call_oi.items())+sum(oi*max(settle-k,0) for k,oi in put_oi.items())
-    payout.append((loss,settle))
-   max_pain=min(payout,default=(None,None))[1]
-   profiles.append({
-    "expiration":exp.date().isoformat(),"daysToExpiry":round(days,3),"bucket":bucket,"spot":idx,
-    "ivAtm":iv_atm,"atmDelta":atm_delta,"atmGamma":atm_gamma,"atmVega":atm_vega,
-    # A cumulative crossing by strike is not a zero-gamma *price*.  Keep it
-    # diagnostically but never present it as Gamma Flip to the user.
-    "gammaNet":sum(x["gex"] for x in strike_map),"gammaFlip":None,"zeroGamma":None,"cumulativeStrikeCrossing":crossing,"gammaFlipStatus":"Unavailable: per-strike OI does not determine a spot-price gamma root","maxPain":max_pain,
-    "callWall":callwall[0],"putWall":putwall[0],"callWallOi":callwall[0],"putWallOi":putwall[0],
-    "callOi":sum(call_oi.values()),"putOi":sum(put_oi.values()),
-    "callVolume":sum(call_vol.values()),"putVolume":sum(put_vol.values()),
-    "topGexStrikes":sorted(cluster_rows,key=lambda x:abs(x["gex"]),reverse=True)[:40],
-    "strikeMap":strike_map,"source":"Deribit public options","dataStatus":"REAL / DELAYED · Deribit",
-   })
+  for _,items,bucket in chosen:
+   exp=items[0][0];years=(exp-now).total_seconds()/31536000
+   rows=[];forwards=[];observations=[]
+   for _,_,ins,snapshot in items:
+    typ={"call":"C","put":"P"}.get(ins.get("option_type"))
+    strike=ins.get("strike")
+    if not typ or not positive(strike) or ins.get("contract_size")!=1:continue
+    oi=num(snapshot.get("open_interest"));volume=num(snapshot.get("volume"));iv=num(snapshot.get("mark_iv"))
+    bid=num(snapshot.get("bid_price"));ask=num(snapshot.get("ask_price"))
+    rows.append(dict(strike=strike,type=typ,openInterest=oi or 0,oiDataAvailable=oi is not None,volume=volume or 0,
+        volumeDataAvailable=volume is not None,iv=iv/100 if iv and 0<iv<300 else None,
+        bid=bid*idx if bid is not None else None,ask=ask*idx if ask is not None else None))
+    f=snapshot.get("underlying_price")
+    if positive(f):forwards.append(f)
+    t=snapshot.get("creation_timestamp")
+    if positive(t):observations.append(t)
+   if not rows:continue
+   p=_option_summary(rows,idx,exp,valuation_time=now,reprice=False)
+   p.update(bucket=bucket,expirationAt=exp.isoformat(),expirationPrecision="provider_timestamp",
+       contractCode=currency+"-inverse",spot=idx,source="Deribit public options",
+       gexCurrency="USD",gexUnit="USD per 1% underlying move",
+       dataStatus="OBSERVED OI + MODELED USD EXPOSURE",
+       modelScope="Opciones inversas Deribit · OI en "+currency+" · volumen rodante de 24 h",
+       chainQuality={"receivedContracts":len(rows),"distinctStrikes":len({r["strike"] for r in rows}),
+           "validProviderIvContracts":sum(r["iv"] is not None for r in rows),
+           "validBidAskContracts":sum(r["bid"] is not None and r["ask"] is not None and 0<r["bid"]<=r["ask"] for r in rows)})
+   p.pop("topGexStrikes",None)
+   for field in ("gammaPositive","gammaNegative","gammaNet","gammaTotal","gammaFlip","zeroGamma","callWall","putWall"):
+    p[field]=None
+   p["gammaFlipStatus"]="Forward de la misma expiración o sincronización insuficiente"
+   if observations:
+    p["observedAt"]=datetime.fromtimestamp(max(observations)/1000,tz=timezone.utc).isoformat()
+   fwd=median(forwards) if forwards else None
+   sync=bool(observations) and max(observations)-min(observations)<=60_000
+   if fwd and sync and .8<fwd/idx<1.2 and max(forwards)-min(forwards)<=.001*fwd:
+    # Deribit IV uses F and the coin-premium is converted using X.
+    # F = X * carry, D = X/F. Under fixed carry, GEX_F == GEX_X.
+    modeled_rows=[{**r,"openInterest":r["openInterest"] if r["oiDataAvailable"] else None} for r in rows]
+    priced,modeled=model_futures(modeled_rows,fwd,years,idx/fwd,1,complete=all(r["oiDataAvailable"] for r in rows))
+    p.update(modeled)
+    to_index=idx/fwd
+    for field in ("gammaFlip","zeroGamma"):
+     if p.get(field) is not None:p[field]*=to_index
+    if p.get("gammaFlipRoots"):
+     p["gammaFlipRoots"]=[x*to_index for x in p["gammaFlipRoots"]]
+    if p.get("gammaFlipSensitivity"):
+     p["gammaFlipSensitivity"]={k:[x*to_index for x in vals] for k,vals in p["gammaFlipSensitivity"].items()}
+    if p.get("gammaScenario"):
+     p["gammaScenario"]=[{**r,"price":r["price"]*to_index} for r in p["gammaScenario"]]
+    if p.get("gammaFlipModel"):
+     p["gammaFlipModel"].update(priceBasis="USD index with fixed forward/index ratio",
+          method="Deribit inverse options · USD Black-76 equivalent, fixed forward/index ratio")
+    parts={}
+    exposures={}
+    for r in priced:
+     exposure=None if r["openInterest"] is None or (r["openInterest"]>0 and r["gamma"] is None) else (
+       (1 if r["type"]=="C" else -1)*r["openInterest"]*(r["gamma"] or 0)*fwd*fwd*.01)
+     parts.setdefault(r["strike"],[]).append(exposure)
+     if exposure is not None:exposures[r["strike"],r["type"]]=exposure
+    for bar in p["strikeMap"]:
+     group=parts[bar["strike"]]
+     bar["gex"]=sum(group) if all(x is not None for x in group) else None
+    if p.get("gammaNet") is not None:
+     p.update(gammaPositive=sum(max(0,x) for x in exposures.values()),
+         gammaNegative=sum(min(0,x) for x in exposures.values()),gammaTotal=p["gammaNet"])
+   _option_observed_fields(p,rows)
+   profiles.append(p)
   if not profiles:return None
   return {"ticker":currency,"instrumentCode":currency,"name":currency+" Options · Deribit","family":"Cripto",
-          "spot":idx,"profiles":profiles,"source":"Deribit public options","sourceUrl":"https://www.deribit.com/options",
+          "spot":idx,"profiles":profiles,"asOf":now.isoformat(),"timestampConvention":"Captura del índice y libro de Deribit; consultas separadas.","source":"Deribit public options","sourceUrl":"https://www.deribit.com/options",
           "method":"Per-expiry Deribit public options. ATM IV is estimated from the closest call/put IV for each exact expiry; GEX/Max Pain/Gamma Flip are modeled from public OI/Greeks, not dealer inventory."}
  except Exception as e:
   print("DERIBIT OPTIONS",currency,type(e).__name__,str(e)[:180]);return None
@@ -1241,8 +1428,10 @@ OPTION_CATALOG=[
  {"family":"Russell 2000","code":"RUT","label":"Russell 2000 Index","kind":"index","yahoo":"^RUT","source":"Yahoo Finance · índice de referencia","sourceUrl":"https://finance.yahoo.com/quote/%5ERUT/"},
  {"family":"Russell 2000","code":"IWM","label":"iShares Russell 2000 ETF","kind":"etf","yahoo":"IWM","source":"Yahoo Finance · NYSE Arca","sourceUrl":"https://finance.yahoo.com/quote/IWM/"},
  {"family":"DAX","code":"DAX","label":"DAX Index","kind":"index","yahoo":"^GDAXI","source":"Deutsche Börse / Yahoo Finance · índice","sourceUrl":"https://finance.yahoo.com/quote/%5EGDAXI/"},
+ {"family":"DAX","code":"EXS1","label":"iShares Core DAX UCITS ETF · Eurex","kind":"etf","yahoo":"EXS1.DE","source":"Eurex · EXS1","sourceUrl":"https://www.eurex.com/ex-en/markets/etf-etc/eqt-idx-etfs/iShares-Core-DAX-UCITS-DE-Options-944928"},
  {"family":"DAX","code":"EWG","label":"iShares MSCI Germany ETF · proxy Alemania","kind":"etf","yahoo":"EWG","source":"Yahoo Finance · NYSE Arca","sourceUrl":"https://finance.yahoo.com/quote/EWG/"},
  {"family":"EURO STOXX 50","code":"SX5E","label":"EURO STOXX 50 Index","kind":"index","yahoo":"^STOXX50E","source":"Yahoo Finance · índice de referencia","sourceUrl":"https://finance.yahoo.com/quote/%5ESTOXX50E/"},
+ {"family":"EURO STOXX 50","code":"EUN2","label":"iShares Core EURO STOXX 50 UCITS ETF · Eurex","kind":"etf","yahoo":"EUN2.DE","source":"Eurex · EUN2","sourceUrl":"https://www.eurex.com/ex-en/markets/etf-etc/eqt-idx-etfs/iShares-Core-EURO-STOXX-50-UCITS-Options-944948"},
  {"family":"EURO STOXX 50","code":"FEZ","label":"SPDR EURO STOXX 50 ETF","kind":"etf","yahoo":"FEZ","source":"Yahoo Finance · NYSE Arca","sourceUrl":"https://finance.yahoo.com/quote/FEZ/"},
  {"family":"STOXX Europe 600","code":"SXXP","label":"STOXX Europe 600 Index","kind":"index","yahoo":"^STOXX","source":"Yahoo Finance · índice de referencia","sourceUrl":"https://finance.yahoo.com/quote/%5ESTOXX/"},
  {"family":"STOXX Europe 600","code":"EXSA","label":"iShares STOXX Europe 600 UCITS ETF (DE)","kind":"etf","yahoo":"EXSA.DE","source":"Yahoo Finance · Xetra","sourceUrl":"https://finance.yahoo.com/quote/EXSA.DE/"},
@@ -1262,6 +1451,10 @@ OPTION_CATALOG=[
  {"family":"Macro · Duración","code":"TLT","label":"iShares 20+ Year Treasury Bond ETF","kind":"etf","yahoo":"TLT","source":"Yahoo Finance · Nasdaq","sourceUrl":"https://finance.yahoo.com/quote/TLT/"},
  {"family":"Macro · Duración","code":"SGOV","label":"iShares 0-3 Month Treasury Bond ETF","kind":"etf","yahoo":"SGOV","source":"Yahoo Finance · NYSE Arca","sourceUrl":"https://finance.yahoo.com/quote/SGOV/"}
 ]
+
+from v7_eurex import futures_catalog
+OPTION_CATALOG.extend(futures_catalog())
+
 
 def _latest_yahoo_quote(sym):
  try:
@@ -1336,25 +1529,21 @@ def _option_reference_entry(entry):
  return out
 
 def update_options(feed):
+ global _MASSIVE_PAUSE
+ _MASSIVE_PAUSE=False
  previous=feed.get("options",{}) if isinstance(feed.get("options"),dict) else {}
  old_by={m.get("ticker"):m for m in previous.get("markets",[]) if isinstance(m,dict) and m.get("ticker")}
  chain_targets=("SPX","SPY","NDX","QQQ","DJX","DIA","RUT","IWM","EWG","FEZ","GLD","IAU","SLV","USO","BNO","VIX","AAPL","NVDA","HYG","LQD","TLT","SGOV","IBIT")
+ from v7_option_sources import needs_fallback, select_chains, spx_aggregate
+ day=datetime.now(timezone.utc).date()
+ _OPTIONS_PROVIDER_ERRORS.clear()
  detailed={}
- # Prefer a configured chain provider; otherwise use Yahoo's anonymous session.
  for sym in chain_targets:
-  try:
-   x=_massive_option_chain(sym)
-   if x:detailed[sym]=x
-  except Exception as e:print("MASSIVE TARGET",sym,type(e).__name__,str(e)[:120])
- # Cboe's public quote dashboard explicitly prohibits automated extraction.
- # Keep the parser for archived/authorized fixtures, never poll that dashboard.
- # https://www.cboe.com/data/quotes/spx/options
- for sym in chain_targets:
-  if sym in detailed:continue
-  try:
-   x=opt(sym)
-   if x:detailed[sym]=x
-  except Exception as e:print("YAHOO FALLBACK",sym,type(e).__name__,str(e)[:160])
+  massive=_massive_option_chain(sym)
+  # Cboe's public quote dashboard prohibits automated extraction.
+  yahoo=opt(sym) if needs_fallback(massive,day) else None
+  selected=select_chains([massive,yahoo],old_by.get(sym),day)
+  if selected:detailed[sym]=selected
 
  out=[]
  for entry in OPTION_CATALOG:
@@ -1369,7 +1558,7 @@ def update_options(feed):
      if os.getenv('MACRO_V7')=='1' and k not in ('ivRank','ivPercentile'):continue
      if stats.get(k) is not None:p0[k]=stats[k]
    x["family"]=entry["family"];x["instrumentCode"]=code;x["instrumentKind"]=entry["kind"]
-   x["sourceDate"]=x.get("asOf") or datetime.now(timezone.utc).isoformat()
+   x["sourceDate"]=x.get("asOf")
    out.append(x);continue
   if entry.get("eurex"):
    ex=_eurex_snapshot(entry)
@@ -1383,33 +1572,15 @@ def update_options(feed):
    ref=_option_reference_entry(entry)
    if ref:out.append(ref)
 
- # SPX GEX fallback only if no full chain arrived from Massive/Yahoo.
- sf=feed.get("squawkFlow",{}) if isinstance(feed.get("squawkFlow"),dict) else {}
- sx=sf.get("spxGex",{}).get("data") if isinstance(sf.get("spxGex"),dict) else None
- if isinstance(sx,dict) and not any(m.get("ticker")=="SPX" and not m.get("referenceOnly") for m in out):
-  model_day = str(sx.get("asOfDate") or '')[:10]
-  try:model_stale=(datetime.now(timezone.utc).date()-datetime.fromisoformat(model_day).date()).days>4
-  except ValueError:model_stale=True
-  model_status = 'STALE · provider model; observation ' + (model_day or 'unknown') if model_stale else 'PROVIDER MODEL · delayed; expiry coverage not supplied'
-  spxprof={"expiration":None,"observedAt":sx.get("asOfDate"),"daysToExpiry":None,"gammaNet":sx.get("netGex"),
-           "gammaFlip":sx.get("gexFlipPrice"),"callWall":sx.get("callWall"),"putWall":sx.get("putWall"),
-           "callWallOi":sx.get("callWall"),"putWallOi":sx.get("putWall"),"maxGammaStrike":sx.get("maxGammaStrike"),
-           "volTrigger":sx.get("volTrigger"),"bucket":"SPX · GEX model","source":"SquawkFlow / Cboe OI-derived estimate",
-           "dataStatus":model_status,"gammaFlipStatus":model_status,
-           "coverageStatus":"Aggregate provider model; individual expiration coverage unavailable"}
-  spx={"ticker":"SPX","instrumentCode":"SPX","family":"S&P 500","name":"S&P 500 Index · SPX",
-       "spot":sx.get("spotPrice"),"profiles":[spxprof],"referenceOnly":False,
-       "source":"SquawkFlow · SPX GEX model","sourceUrl":"https://squawkflow.com/docs/endpoints",
-       "dataStatus":model_status,"asOf":sx.get("asOfDate"),
-       "method":"Fallback GEX model from Cboe open interest; used only when a full chain source is unavailable."}
-  out=[m for m in out if m.get("ticker")!="SPX"];out.insert(0,spx)
-
  # Crypto options: Deribit is primary; CME is a separate layer, never merged into Deribit metrics.
  for ccy in ("BTC","ETH"):
   try:
    # ETF spot flows are independent of the Deribit options chain. A failed
    # Deribit request must never hide an otherwise verified Farside daily total.
-   flows=_crypto_spot_etf_flows(ccy)
+   cached_flows=feed.get("cryptoSentiment",{}).get("spotEtfFlows",{}).get(ccy)
+   last_flows=old_by.get(ccy,{}).get("layers",{}).get("spotEtfFlows")
+   flows=(cached_flows or last_flows) if os.getenv("MACRO_V7")=="1" else (
+     _crypto_spot_etf_flows(ccy) or cached_flows or last_flows)
    der=_deribit_options(ccy)
    if der:
     crypto=dict(der);crypto["ticker"]=ccy;crypto["instrumentCode"]=ccy;crypto["family"]="Cripto";crypto["referenceOnly"]=False
@@ -1444,6 +1615,17 @@ def update_options(feed):
      if st:ref["stats"]=st
     except Exception as e:print("BARCHART REFERENCE",code,type(e).__name__,str(e)[:100])
    out.append(ref);present.add(code)
+ # An aggregate provider result remains a separate scope even with a valid chain.
+ sf=feed.get("squawkFlow",{})
+ spx=next((m for m in out if m.get("ticker")=="SPX"),None)
+ if spx is not None:
+  current_aggregate=spx_aggregate(sf.get("spxGex")) if isinstance(sf,dict) else None
+  previous_aggregate=old_by.get("SPX",{}).get("aggregateExposure")
+  if current_aggregate and (not previous_aggregate or
+     str(current_aggregate["observedAt"])>=str(previous_aggregate["observedAt"])):
+   spx["aggregateExposure"]=current_aggregate
+  elif previous_aggregate:
+   spx["aggregateExposure"]={**previous_aggregate,"retained":True}
  from v7_option_retention import retain_chains
  out=retain_chains(out,list(old_by.values()))
 
@@ -1474,7 +1656,7 @@ def update_options(feed):
                     "errors":list(_OPTIONS_PROVIDER_ERRORS)},
   "source":"Massive full-chain snapshots + Barchart + Deribit/CME + Yahoo fallback; Cboe public chain automation disabled",
   "sourceStatus":"REAL / DELAYED · multi-source",
-  "publication":"Massive supplies chain-level OI/volume/IV/Greeks where available; Cboe supplies market-wide statistics; Barchart complements IV rank/percentile; Deribit is primary crypto chain; Yahoo is fallback only.",
+  "publication":"Massive y Yahoo conservan sus perfiles por separado. SquawkFlow publica un modelo agregado de SPX. Barchart complementa IV rank/percentile y Deribit aporta cadenas propias BTC/ETH.",
   "note":"No se rellenan métricas inexistentes. Reference-only instruments muestran precio/fecha y explican por qué no hay cadena. Max Pain/GEX/Gamma Flip/DEX son cálculos sobre snapshots públicos y no observación directa del libro de dealers."
  }
 def _update_dark_pools_finra(feed):

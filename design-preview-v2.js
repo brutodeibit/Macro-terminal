@@ -439,6 +439,7 @@
     if(view==='rows'){
       data.open=true;extraFilters.open=true;
       section.replaceChildren(head,nav,tools,legend,stats,rows,data);
+      if(details)details.open=true;
     }else{
       data.append(rows);
       section.replaceChildren(head,nav,tools,legend,stats,panels,data);

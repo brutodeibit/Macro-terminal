@@ -1,7 +1,7 @@
 /* Explicit source refresh, independent from loading the published snapshot. */
 (() => {
   'use strict';
-  let endpoint, busy = false, timer;
+  let endpoint, busy = false, timer, retries = 0, jobId;
   const button = document.getElementById('sourceRefreshButton');
   if (!button) return;
   const local = ['localhost','127.0.0.1'].includes(location.hostname);
@@ -57,7 +57,7 @@
   const group = dialog.querySelector('select');
   const list = dialog.querySelector('ul');
   const names = {all:'Todas las fuentes',market:'Precios y mercados',bonds:'Bonos y crédito',options:'Opciones',dark:'Dark Pools y prints',economy:'Economía',central:'Bancos centrales',flows:'Flujos y posicionamiento',macro:'Economías y tipos',recalculate:'Recálculo sin red'};
-  const states = {processed:'Consulta procesada; revisa la fecha y cobertura', unchanged_or_unavailable:'Sin cambios o sin datos nuevos', retained:'Error: último dato conservado',partial:'Parcial: algunas observaciones conservadas o cobertura incompleta',cached:'Caché vigente',cooldown:'En espera: consultado recientemente'};
+  const states = {consulting:'Consultando la caché y el proveedor privado',processed:'Consulta procesada; revisa la fecha y cobertura', unchanged:'Sin observación nueva', unavailable:'Fuente sin datos verificables', unchanged_or_unavailable:'Sin cambios o sin datos nuevos', retained:'Error: último dato conservado',partial:'Parcial: algunas observaciones conservadas o cobertura incompleta',cached:'Caché vigente',cooldown:'En espera: consultado recientemente',not_configured:'Clave local sin configurar',missing_scope:'La clave no tiene permiso para esta fuente',already_running:'El programador ya está consultando',checked:'Comprobado con el estado de la sesión y la caché',provider_paused:'Pausa por límite o acceso del proveedor',budget:'Presupuesto diario agotado',no_verified_data:'Sin observación válida'};
   async function request(url, options = {}) {
     const response = await fetch(url, {...options, cache:'no-store', signal:AbortSignal.timeout(8000)});
     const body = await response.json();
@@ -84,7 +84,7 @@
       const row = document.createElement('li');
       const h=job.health?.[item.source];
       const next=h?.nextCheckAt? ' · próxima consulta desde '+new Date(h.nextCheckAt).toLocaleString('es-ES',{timeZone:'Europe/Madrid'})+' (Madrid)':'';
-      row.textContent = `${item.source}: ${states[item.status] || 'Consultado'}${next}`;
+      row.textContent = `${item.source}: ${states[item.status] || item.status}${next}`;
       list.append(row);
     }
     status.textContent = `${names[job.group] || 'Fuentes'} · ${job.state === 'running' ? 'Consultando… puedes seguir usando el monitor.' : 'Consulta terminada.'}`;
@@ -93,7 +93,12 @@
   async function poll() {
     try {
       const {job} = await request(endpoint);
-      if (!job) throw new Error('No se encontró la consulta. Puedes volver a intentarlo.');
+      if (!job || jobId && job.id && job.id !== jobId) {
+        lock(false);
+        status.textContent = 'El servicio cambió de consulta antes de confirmar el resultado.';
+        return;
+      }
+      retries = 0;
       render(job);
       if (job.state === 'running') { timer = setTimeout(poll,3000); return; }
       lock(false);
@@ -101,9 +106,19 @@
       // The local service serves its own refreshed snapshot. Never substitute a
       // different feed silently when a hosted endpoint is configured.
       const feedUrl = new URL('../macro-feed-v7.json', new URL(endpoint,location.href)).href;
+      if(typeof tradyticsViews!=='undefined')tradyticsViews.clear();
       const loaded = await loadExternalFeed([feedUrl], true);
       status.textContent = loaded ? 'Consulta terminada y copia cargada. Cada fuente conserva su fecha y sus posibles limitaciones.' : 'Consulta terminada, pero no se pudo cargar la nueva copia. Se conserva la vista actual.';
-    } catch (error) { lock(false); status.textContent = error.message; }
+    } catch (error) {
+      if (busy && retries < 4) {
+        retries += 1;
+        status.textContent = 'Servicio temporalmente sin respuesta. Comprobando la consulta en curso…';
+        timer = setTimeout(poll, 3000 * retries);
+        return;
+      }
+      lock(false);
+      status.textContent = error.message;
+    }
   }
   button.addEventListener('click', async () => {
     if (!dialog.open) dialog.showModal();
@@ -112,7 +127,7 @@
     try {
       const data = await connect();
       status.textContent = 'Servicio conectado. Una consulta simultánea; mínimo 15 minutos antes de repetir cada fuente.';
-      if (data.job?.state === 'running') { lock(true); render(data.job); clearTimeout(timer); poll(); }
+      if (data.job?.state === 'running') { jobId = data.job.id; retries = 0; lock(true); render(data.job); clearTimeout(timer); poll(); }
     } catch (error) { status.textContent = error.message; }
   });
   start.addEventListener('click', async () => {
@@ -121,7 +136,7 @@
     try {
       await connect();
       const job = await request(endpoint, {method:'POST',headers:{'Content-Type':'application/json','X-Macro-Refresh':'1'},body:JSON.stringify({group:group.value})});
-      render(job); poll();
+      jobId = job.id; retries = 0; render(job); poll();
     } catch (error) { lock(false); status.textContent = error.message; }
   });
 })();

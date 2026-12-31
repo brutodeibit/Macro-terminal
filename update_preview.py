@@ -13,6 +13,7 @@ import update_feed as legacy
 import v7_curves
 import v7_eurex
 import v7_infolib
+from expected_move import attach_option_ranges
 from v7_refresh_policy import GROUPS, due, health_record, content, source_outcome
 
 ROOT = Path(__file__).resolve().parent
@@ -114,13 +115,18 @@ def finalize(feed):
             if history:
                 indicator_history[name] = history[-3:]
         latest=(economy.get('conference',{}).get('history') or [{}])[0]
-        if latest.get('manuallyVerifiedAt') and latest.get('newRate') is not None:
-            economy.setdefault('rates',{}).update(official=latest.get('officialRateLabel') or f"{latest['newRate']:.2f}%",
-                officialObservedAt=latest['date'], officialSourceUrl=latest['sourceUrl'])
+        if (latest.get('manuallyVerifiedAt') and latest.get('newRate') is not None
+                and latest.get('date') and latest.get('sourceUrl')):
+            rates = economy.setdefault('rates', {})
+            previous_date = str(rates.get('officialObservedAt') or '')[:10]
+            verified_date = str(latest['date'])[:10]
+            if not previous_date or verified_date >= previous_date:
+                rates.update(official=latest.get('officialRateLabel') or f"{latest['newRate']:.2f}%",
+                    officialObservedAt=latest['date'], officialSourceUrl=latest['sourceUrl'])
         bonds=economy.get('bonds',{})
         had_undated=False
         for tenor in bonds.get('tenors', []):
-            if tenor.get('yield') and not tenor.get('observedAt'):
+            if tenor.get('yield') is not None and not tenor.get('observedAt'):
                 tenor['yield']=None
                 tenor['status']='unavailable · no dated source observation'
                 for field in ('change1dBp','change5sBp','change21sBp','changeYtdBp'):
@@ -131,8 +137,10 @@ def finalize(feed):
             bonds['shapeDesc']='El feed no ha recuperado observaciones oficiales fechadas para estos vencimientos.'
             bonds['spreads']=[]
         if bonds.get('history'):
-            vals=bonds['history'][-1]['values']
-            spread=(vals['10Y']-vals['2Y'])*100 if '10Y' in vals and '2Y' in vals else None
+            import math
+            vals={k:v for k,v in (bonds['history'][-1].get('values') or {}).items()
+                  if type(v) in (float,int) and math.isfinite(v)}
+            spread=(vals['10Y']-vals['2Y'])*100 if vals.get('10Y') is not None and vals.get('2Y') is not None else None
             bonds['shape']=f'10Y − 2Y: {spread:+.1f} pb' if spread is not None else 'Curva por vencimientos'
             bonds['shapeDesc']=bonds.get('methodology') or 'Rendimientos oficiales publicados; las diferencias se expresan en puntos básicos.'
             bonds['spreads'] = [
@@ -141,24 +149,44 @@ def finalize(feed):
                 for long, short in [('10Y','2Y'), ('10Y','3M'), ('30Y','10Y')]
                 if vals.get(long) is not None and vals.get(short) is not None
             ]
+    from v7_option_sources import update_provider_counts
     options = feed.get('options',{})
+    update_provider_counts(options)
     archive = options.setdefault('dailySnapshots',{})
     for market in options.get('markets',[]):
-        if market.get('referenceOnly') or market.get('retainedChain') or str(market.get('dataStatus','')).startswith('UNAVAILABLE'):
-            continue
-        ticker = market.get('ticker')
-        for profile in market.get('profiles',[]):
-            if ticker == 'VIX':
-                for key in ('gammaFlip','zeroGamma'):
-                    profile[key] = None
-                profile['gammaFlipStatus'] = 'VIX requires a forward model; equity spot model not used'
-                for key in ('gammaFlipModel','gammaFlipSensitivity','gammaFlipRoots','gammaFlipCoveragePct'):
-                    profile.pop(key, None)
-            key = ticker+':'+str(profile.get('expiration'))+((':'+profile['contractCode']) if profile.get('contractCode') else '')
-            stamp = str(profile.get('observedAt') or market.get('asOf') or '')[:10]
-            row = {'date':stamp, 'dateBasis':'observation' if profile.get('observedAt') else 'snapshot capture', 'expiration':profile.get('expiration'), 'source':profile.get('source') or market.get('source'),
-                   **{k:profile.get(k) for k in ('callOi','putOi','callVolume','putVolume','gammaNet','gammaFlip','callWallOi','putWallOi','maxPain')}}
-            archive[key] = dated_rows(archive.get(key,[])+[row])[-90:]
+        ticker=market.get('ticker')
+        for view in [market,*market.get('alternativeChains',[])]:
+            attach_option_ranges(view)
+            if view.get('referenceOnly') or view.get('retainedChain') or str(view.get('dataStatus','')).startswith('UNAVAILABLE'):
+                continue
+            for profile in view.get('profiles',[]):
+                if ticker=='VIX':
+                    for key in ('gammaFlip','zeroGamma'):
+                        profile[key]=None
+                    profile['gammaFlipStatus']='VIX requires a forward model; equity spot model not used'
+                    for key in ('gammaFlipModel','gammaFlipSensitivity','gammaFlipRoots','gammaFlipCoveragePct'):
+                        profile.pop(key,None)
+                if not ticker or not profile.get('expiration') or profile.get('retainedProfile'):
+                    continue
+                key=ticker+':'+profile['expiration']+((':'+profile['contractCode']) if profile.get('contractCode') else '')
+                stamp=str(profile.get('observedAt') or view.get('asOf') or '')[:10]
+                if not stamp:
+                    continue
+                source=profile.get('source') or view.get('source')
+                row={'date':stamp,'dateBasis':'observation' if profile.get('observedAt') else 'snapshot capture',
+                     'expiration':profile['expiration'],'source':source,
+                     **{k:profile.get(k) for k in ('callOi','putOi','callVolume','putVolume','gammaNet','gammaFlip',
+                                                   'callWallOi','putWallOi','maxPain','ivAtm')}}
+                previous=archive.get(key,[])
+                if source:
+                    scoped=key+'@'+source
+                    historical=[r for r in previous if r.get('source')==source]
+                    archive[scoped]=dated_rows(historical+archive.get(scoped,[])+[row])[-90:]
+                if view is market:
+                    archive[key]=dated_rows(previous+[row])[-90:]
+    from v7_option_retention import prune_expired
+    prune_expired(options, NOW())
+    update_provider_counts(options)
     feed['weeklyFxSchema'] = {'version':1,'status':'awaiting_user_examples','fields':[
         'previousWeekBias','eventsAndSurprises','nextWeekExpectations','verifiedRatePricing',
         'hypothesis','catalysts','invalidation','observedPriceReaction'], 'automaticTrading':False}
@@ -326,6 +354,18 @@ def options(feed):
     markets = feed.setdefault('options', {}).setdefault('markets', [])
     tickers = {m['ticker'] for m in preserved}
     markets[:] = [m for m in markets if m.get('ticker') not in tickers] + preserved
+    if os.getenv('MACRO_LOCAL_INDEX_CHARTS', '1') == '1':
+        from v7_dark import option_candles
+        feed['options']['indexCandles'] = previous.get('indexCandles', {})
+        option_candles(feed, mf.chart)
+
+
+def index_candles(feed, force=False):
+    """Refresh dated OHLC independently of the slower option-chain job."""
+    if os.getenv('MACRO_LOCAL_INDEX_CHARTS', '1') == '0':
+        return
+    from v7_dark import option_candles
+    option_candles(feed, mf.chart, force=force)
 
 
 def dark_prints(feed):
@@ -354,7 +394,7 @@ JOBS = {
  'AUSTRALIA_CURVE':(v7_curves.australia, 24),
  'UK_CURVE':(v7_curves.united_kingdom, 24),
  'NZ_CURVE':(v7_curves.new_zealand, 24),
- 'SWISS_CURVE':(v7_curves.switzerland, 24),
+ 'SWISS_CURVE':(v7_curves.switzerland, 24), 'SWISS_10Y':(v7_curves.swiss_daily_10y, 12),
  'GERMANY_CURVE':(v7_curves.germany, 24),
  'ETF':(etf_flows, 6), 'MEETINGS':(meetings, 2),
  'CALENDAR':(calendar, 24), 'ECONOMIC_CALENDAR':(legacy.update_te, 6), 'RELEASE_CALENDAR':(release_calendar, 6),
@@ -362,6 +402,7 @@ JOBS = {
  'EUROSTAT':(official_europe_macro, 24),
  'SQUAWK':(mf.update_squawkflow, 2),
  'OPTIONS':(options, 2), 'CRYPTO':(mf.update_crypto_sentiment, 6),
+ 'INDEX_CANDLES':(index_candles, 6),
  'EUREX':(v7_eurex.update, 2),
  'COT':(mf.update_cot, 24), 'DARK_POOLS':(mf.update_dark_pools, 24), 'DARK_PRINTS':(dark_prints, 12),
  'INFOLIB_PRINTS':(v7_infolib.update, 12),
@@ -387,12 +428,12 @@ def run(selected=None, force=False):
         before = content(feed)
         try:
             preserved_flows = copy.deepcopy(feed.get('cryptoSentiment',{}).get('spotEtfFlows',{}))
-            if name == 'MEETINGS':fn(feed, force=force)
+            if name in ('MEETINGS', 'INDEX_CANDLES'):fn(feed, force=force)
             else:fn(feed)
             if name == 'CRYPTO' and preserved_flows:
                 feed.setdefault('cryptoSentiment',{})['spotEtfFlows'] = preserved_flows
             changed = content(feed) != before
-            health[name] = health_record(prior,hours,NOW(),source_outcome(name,feed,changed),changed)
+            health[name] = health_record(prior,hours,NOW(),source_outcome(name,feed,changed,NOW()),changed)
         except Exception as exc:
             feed = old
             health = feed.setdefault('sourceHealth', {})

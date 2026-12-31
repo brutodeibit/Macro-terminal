@@ -33,11 +33,13 @@ def synchronize(feed, today):
         c['meetingArchive']=list(reversed(history));c['history']=history[:3]
         if history:
             latest=history[0]
-            for key in ('date','title','summary','tone','keyPoints'):
+            for key in ('date','title','summary','tone','sourceUrl','keyPoints'):
                 c[key]=copy.deepcopy(latest.get(key,[] if key=='keyPoints' else ''))
             c['toneDescription']=latest.get('interpretation') or 'Interpretación detallada no validada para este documento.'
             c['toneBadge']='badge-neutral'
-            if latest.get('manuallyVerifiedAt') and latest.get('newRate') is not None:
+            rates=e.setdefault('rates',{})
+            if (latest.get('manuallyVerifiedAt') and latest.get('newRate') is not None
+                    and latest['date'] >= str(rates.get('officialObservedAt') or '')[:10]):
                 e.setdefault('rates',{}).update(official=latest.get('officialRateLabel') or f"{latest['newRate']:.2f}%",
                     officialObservedAt=latest['date'],officialSourceUrl=latest.get('sourceUrl'))
         future=[r for r in feed.get('economicCalendar',{}).get('events',[]) if r.get('economyId')==eid and str(r.get('date',''))[:10]>=today]
@@ -46,3 +48,10 @@ def synchronize(feed, today):
         if not future:c['watchFactors']=['Calendario sin próximos eventos recuperados; cobertura por completar.']
     if 'de' in feed.get('economies',{}) and 'eu' in feed['economies']:
         feed['economies']['de']['conference']=copy.deepcopy(feed['economies']['eu'].get('conference',{}))
+
+        eu=feed['economies']['eu'].get('rates',{})
+        if eu.get('official') is not None and eu.get('officialObservedAt'):
+            de=feed['economies']['de'].setdefault('rates',{})
+            if str(eu['officialObservedAt']) >= str(de.get('officialObservedAt') or ''):
+                for key in ('official','officialObservedAt','officialSourceUrl'):
+                    de[key]=eu.get(key)

@@ -66,3 +66,53 @@ def update(feed,get):
                 asset.setdefault('ohlcErrors',{})[frame]=str(exc)[:160]
                 continue
             asset.setdefault('ohlcErrors',{}).pop(frame,None)
+
+# Index candles belong to options, never to the list of TRF instruments.
+INDEX_CHARTS = {"NDX":"^NDX", "SPX":"^GSPC", "RUT":"^RUT", "VIX":"^VIX",
+                "DAX":"^GDAXI", "SX5E":"^STOXX50E", "SXXP":"^STOXX"}
+
+def option_candles(feed, chart, force=False):
+    section = feed.setdefault("options", {})
+    series = section.setdefault("indexCandles", {})
+    markets = {m["ticker"] for m in section.get("markets", [])}
+    symbols = {**INDEX_CHARTS, "DJX":"^DJI", **{k:k for k in ("TLT","SGOV","HYG","LQD","FEZ","EWG","IBIT")}}
+    def collect(pair):
+        ticker, symbol = pair
+        if ticker not in markets:
+            return
+        old = series.get(ticker, {})
+        now = datetime.now(timezone.utc)
+        try:
+            if old.get("symbol") != symbol:
+                old = {}
+            if not force and old.get("candles") and old.get("observedAt","")[:10] == now.date().isoformat():
+                return
+            last = old.get("attemptedAt") or old.get("fetchedAt")
+            if not force and last and 0 <= (now-datetime.fromisoformat(last)).total_seconds() < 3600:
+                return
+            response = chart(symbol) or {}
+            if not response:
+                raise ValueError("Sin respuesta OHLC del proveedor")
+            meta = response.get("meta", {})
+            if meta.get("symbol") != symbol or meta.get("instrumentType") != ("INDEX" if symbol.startswith("^") else "ETF"):
+                raise ValueError("Símbolo o clase no verificados")
+            bars = candles_from_series(response)
+            if len(bars) < 5 or any(bar["low"] <= 0 for bar in bars):
+                raise ValueError("Serie OHLC insuficiente")
+            if bars[-1]["ts"] > now.timestamp()+60 or (old.get("candles") and bars[-1]["ts"] < old["candles"][-1]["ts"]):
+                raise ValueError("Fecha futura o anterior al histórico")
+            if len({bar["ts"] for bar in bars}) != len(bars):
+                raise ValueError("Timestamps OHLC duplicados")
+            if ticker == "DJX":
+                bars = [{**bar, **{k:bar[k]/100 for k in ("open","high","low","close")}} for bar in bars]
+            series[ticker] = {"scale":0.01 if ticker=="DJX" else 1, "symbol":symbol, "source":"Yahoo Finance", "status":"delayed",
+                "sourceUrl":"https://finance.yahoo.com/quote/"+symbol+"/history/",
+                "timezone":meta.get("exchangeTimezoneName"), "fetchedAt":now.isoformat(),
+                "observedAt":datetime.fromtimestamp(bars[-1]["ts"],timezone.utc).isoformat(),
+                "candles":bars[-70:]}
+        except (ValueError, KeyError, TypeError, OSError, OverflowError, AttributeError, IndexError) as exc:
+            series[ticker] = {**old, "lastError":str(exc)[:100] if type(exc) is ValueError else type(exc).__name__, "attemptedAt":now.isoformat()}
+
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(collect, symbols.items()))

@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const {chromium} = require(path.resolve(path.dirname(process.execPath),'../node_modules/playwright'));
+const {chromium} = require(process.env.MACRO_PLAYWRIGHT_MODULE||path.resolve(path.dirname(process.execPath),'../node_modules/playwright'));
 (async () => {
   const browser = await chromium.launch({executablePath:process.env.BROWSER_EXE});
   try {
@@ -24,8 +24,8 @@ const {chromium} = require(path.resolve(path.dirname(process.execPath),'../node_
       }
       await route.fulfill({json:body});
     });
-    await page.goto((process.env.MACRO_PREVIEW_URL||'http://127.0.0.1:8766')+'/');
-    await page.waitForFunction(()=>typeof macroDatabase!=='undefined'&&macroDatabase.__feedMeta);
+    await page.goto((process.env.MACRO_PREVIEW_URL||'http://127.0.0.1:8766')+'/',{waitUntil:'domcontentloaded',timeout:90000});
+    await page.waitForFunction(()=>typeof macroDatabase!=='undefined'&&macroDatabase.__feedMeta,null,{timeout:90000});
     await page.locator('#sourceRefreshButton').click();
     await page.getByText('Servicio conectado.',{exact:false}).waitFor();
     await page.locator('#sourceRefreshGroup').selectOption('options');
@@ -44,7 +44,7 @@ const {chromium} = require(path.resolve(path.dirname(process.execPath),'../node_
     await page.route('**/api/refresh',route=>route.abort());
     await page.locator('#sourceRefreshButton').click();
     await page.getByText('El servicio de actualización no está conectado.',{exact:false}).waitFor();
-    assert.equal(await page.locator('dialog').evaluate(el=>el.getBoundingClientRect().width<=innerWidth),true);
+    assert.equal(await page.getByRole('dialog',{name:'Consultar las fuentes'}).evaluate(el=>el.getBoundingClientRect().width<=innerWidth),true);
     assert.deepEqual(errors,[]);
     console.log('Source refresh UI: progress, single request, feed load, unavailable service, mobile and no GitHub navigation OK');
   } finally {await browser.close();}

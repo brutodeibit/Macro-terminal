@@ -8,6 +8,44 @@ from datetime import datetime, timezone, timedelta
 from v7_curves import store_curve, parse_japan_csv, parse_rba_csv, parse_snb_csv, parse_bundesbank_csv
 
 class V7Tests(unittest.TestCase):
+    def test_swiss_daily_series_preserves_common_curve(self):
+        from unittest.mock import patch, Mock
+        from v7_curves import swiss_daily_10y
+        body = """<rss xmlns:cb="http://www.cbwiki.net/wiki/index.php/Specification_1.2/"><channel><item>
+          <pubDate>Fri, 11 Dec 2026 12:04:02 GMT</pubDate><cb:statistics><cb:country>CH</cb:country>
+          <cb:interestRate><cb:rateName>R10</cb:rateName><cb:observation><cb:value>0.492</cb:value><cb:unit>percent</cb:unit></cb:observation>
+          <cb:observationPeriod><cb:period>2026-12-11</cb:period></cb:observationPeriod></cb:interestRate>
+          </cb:statistics></item></channel></rss>"""
+        f={'economies':{'ch':{'bonds':{'date':'2026-11-30','history':[{'date':'2026-11-30','values':{'2Y':.376,'10Y':.583}}],
+                                    'tenors':[{'term':'2Y','observedAt':'2026-11-30','yield':'0.376%'},
+                                              {'term':'10Y','observedAt':'2026-11-30','yield':'0.583%'}]}}}}
+        with patch('v7_curves.api.get',return_value=Mock(text=body)):
+            from unittest.mock import patch as freeze
+            from datetime import datetime
+            class Frozen(datetime):
+                @classmethod
+                def now(cls, tz=None):
+                    return cls(2026,12,13,tzinfo=tz)
+            with freeze('v7_curves.datetime',Frozen):
+                swiss_daily_10y(f)
+        b=f['economies']['ch']['bonds']
+        self.assertEqual(b['date'],'2026-11-30')
+        self.assertEqual(b['history'][0]['values']['10Y'],.583)
+        self.assertEqual(b['tenors'][1]['yield'],'0.492%')
+        self.assertIsNone(b['tenors'][1]['change1dBp'])
+
+    def test_gamma_comparison_refuses_mixed_classes_and_times(self):
+        from v7_quant import compare_gamma_snapshots
+        own = dict(ticker='SPX',expiration='2026-12-18',contractCode='SPXW',gexUnit='usd_per_1pct_move',
+                   observedAt='2026-12-11T21:00:00Z',spot=7000,gammaNet=900,gammaFlip=6975,gammaFlipCoveragePct=96)
+        provider = dict(own,gammaNet=-200,gammaFlip=6990)
+        aligned=compare_gamma_snapshots(own,provider)
+        self.assertFalse(aligned['signAgreement'])
+        self.assertEqual(aligned['flipDifference'],15)
+        self.assertEqual(compare_gamma_snapshots(own,dict(provider,contractCode='SPX'))['status'],'different_scope')
+        self.assertEqual(compare_gamma_snapshots(own,dict(provider,observedAt='2026-12-11'))['status'],'invalid_observation_timestamp')
+        self.assertEqual(compare_gamma_snapshots(own,dict(provider,observedAt='2026-12-11T19:00:00Z'))['status'],'different_observation_time')
+
     def test_treasury_official_xml_date_and_absent_values(self):
         payload = """<feed xmlns="http://www.w3.org/2005/Atom" xmlns:d="http://schemas.microsoft.com/ado/2007/08/dataservices" xmlns:m="http://schemas.microsoft.com/ado/2007/08/dataservices/metadata"><entry><content><m:properties><d:NEW_DATE>2026-01-02T00:00:00</d:NEW_DATE><d:BC_2YEAR>3.47</d:BC_2YEAR><d:BC_30YEAR m:null="true"/></m:properties></content></entry><entry><content><m:properties><d:NEW_DATE>2026-01-03T00:00:00</d:NEW_DATE></m:properties></content></entry></feed>"""
         rows = parse_treasury_xml(payload)

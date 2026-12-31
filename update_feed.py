@@ -76,6 +76,8 @@ def load():
  with FEED_PATH.open(encoding='utf-8') as f:return json.load(f)
 
 def write(feed):
+ from v7_option_retention import prune_expired
+ prune_expired(feed.get('options', {}), datetime.now(timezone.utc))
  tmp=FEED_PATH.with_suffix('.tmp')
  tmp.write_text(json.dumps(feed,ensure_ascii=False,indent=2)+'\n',encoding='utf-8'); tmp.replace(FEED_PATH)
 
